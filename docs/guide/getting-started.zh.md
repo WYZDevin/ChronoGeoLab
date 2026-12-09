@@ -146,6 +146,11 @@ docker run -d --name cgl-frontend -p 5173:80 yongzwu/chronogeolab-frontend:lates
    即可查看内部路段。凸包可能覆盖不可达的街区，导出结果只记录道路、切片和锚点等
    分析数据。Original 还会显示潜在停留时间热力图。
 
+   驾车和公交模式下，**Road detail** 会同步调整地面、三维道路和切片播放。
+   **Automatic** 在路网密集时自动隐藏支路，**Main roads** 进一步精简，
+   **All roads (slower)** 恢复完整道路。切换时无需重新计算，凸包、统计和导出
+   始终使用完整可达路网。
+
    ![时空棱柱结果](/getting-started/stp-result.png)
 
 4. **进一步观察。** 在 Classic、Network-based 和 Network + Hull 的结果面板里，通过 **Display**

@@ -150,6 +150,10 @@ build a Space-Time Prism from it.
    their time windows. In Network + Hull, toggle **3D convex hull** to compare
    the shell with the road slices. Original includes a potential dwell-time heat map.
 
+   For driving or transit in either network model, **Road detail** reduces
+   clutter on dense networks. Choose **Main roads** for a lighter view or
+   **All roads (slower)** to inspect local streets without rebuilding.
+
    ![Space-Time Prism result](/getting-started/stp-result.png)
 
 4. **Take a closer look.** In Classic, Network-based and Network + Hull, use **Display** in

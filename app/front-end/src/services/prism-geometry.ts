@@ -1,8 +1,9 @@
 import type {
   Color, Marks, Position, PrismDrawing, PrismResult, PrismView, RoadWindow, VertexWindow,
 } from '@/interfaces/prism';
-import { isNetworkModel } from '@/interfaces/prism';
+import { hasRoadDetail, isNetworkModel } from '@/interfaces/prism';
 import { convexHull, loftPrism, resampleConvexRing, SURFACE_RING_RES } from './prism-hull';
+import { compactSheet, displayRoads } from './prism-road-display';
 
 const EPS = 1e-6;
 const at = (p: number[], z: number): Position => [p[0], p[1], z];
@@ -37,6 +38,15 @@ function interpolate(p: number[], q: number[], f: number): XY {
   return [mix(p[0], q[0], f), mix(p[1], q[1], f)];
 }
 
+function clippedRoad(
+  line: GeoJSON.Position[], w: RoadWindow, elapsed: number, visit: (a: XY, b?: XY) => void,
+) {
+  const cut = cutWindow(w, elapsed);
+  if (!cut) return;
+  const [p, q] = line;
+  visit(interpolate(p, q, cut[0]), cut[1] - cut[0] < 1e-10 ? undefined : interpolate(p, q, cut[1]));
+}
+
 /** All slices share the same clipping, including intermediate samples for the hull. */
 function visitRoadCut(
   result: PrismResult, elapsed: number, stride: number, visit: (a: XY, b?: XY) => void,
@@ -51,11 +61,7 @@ function visitRoadCut(
       if (sequence++ % stride !== 0) continue;
       const w = windows[i];
       if (elapsed + EPS < Math.min(w[0], w[2]) || elapsed - EPS > Math.max(w[1], w[3])) continue;
-      const cut = cutWindow(w, elapsed);
-      if (!cut) continue;
-      const [p, q] = geometry.coordinates[i];
-      const a = interpolate(p, q, cut[0]);
-      visit(a, cut[1] - cut[0] < 1e-10 ? undefined : interpolate(p, q, cut[1]));
+      clippedRoad(geometry.coordinates[i], w, elapsed, visit);
     }
   }
 }
@@ -133,6 +139,55 @@ type HullSection = {
 // the vertical axis reuse its 2D hulls. Display sampling never affects the hull.
 const hullCache = new WeakMap<PrismResult, HullSection[]>();
 
+// Compute the full-network boundary without re-sorting every road at every
+// instant. Segments that are wholly present for the same run of samples can
+// share a hull: hull(A ∪ B) = hull(hull(A) ∪ hull(B)). Partial cuts still use
+// the exact interpolated endpoints, including isolated points.
+function hullSamples(result: PrismResult, steps: number): XY[][] {
+  const budget = result.metrics.total_budget_sec;
+  const first = (t: number) => Math.max(1, Math.ceil((t - EPS) * steps / budget));
+  const last = (t: number) => Math.min(steps - 1, Math.floor((t + EPS) * steps / budget));
+  const samples: XY[][] = Array.from({ length: steps }, () => []);
+  const groups = new Map<number, { from: number; to: number; points: XY[] }>();
+  for (const { geometry, properties } of result.data.features) {
+    if (properties?._dataset_type !== 'network-pna') continue;
+    if (geometry.type === 'Point') {
+      for (const s of samples) s.push([geometry.coordinates[0], geometry.coordinates[1]]);
+      continue;
+    }
+    if (geometry.type !== 'MultiLineString') continue;
+    const windows = properties.windows_sec as RoadWindow[];
+    for (let j = 0; j < windows.length; j++) {
+      const w = windows[j];
+      const from = first(Math.max(w[0], w[2]));
+      const to = last(Math.min(w[1], w[3]));
+      const line = geometry.coordinates[j];
+      if (from <= to) {
+        const key = from * steps + to;
+        let group = groups.get(key);
+        if (!group) {
+          group = { from, to, points: [] };
+          groups.set(key, group);
+        }
+        group.points.push(line[0] as XY, line[1] as XY);
+      }
+      const end = last(Math.max(w[1], w[3]));
+      for (let i = first(Math.min(w[0], w[2])); i <= end; i++) {
+        if (i === from && from <= to) { i = to; continue; }
+        clippedRoad(line, w, budget * i / steps, (a, b) => {
+          samples[i].push(a);
+          if (b) samples[i].push(b);
+        });
+      }
+    }
+  }
+  for (const { from, to, points } of groups.values()) {
+    const boundary = convexHull(points);
+    for (let i = from; i <= to; i++) for (const p of boundary) samples[i].push(p);
+  }
+  return samples;
+}
+
 function networkSections(result: PrismResult): HullSection[] {
   const cached = hullCache.get(result);
   if (cached) return cached;
@@ -143,14 +198,10 @@ function networkSections(result: PrismResult): HullSection[] {
   const subdivisions = Math.max(3, Math.ceil(12 / intervals));
   const steps = intervals * subdivisions;
   const sections: HullSection[] = [];
+  const samples = hullSamples(result, steps);
   for (let i = 1; i < steps; i++) {
     const elapsed = result.metrics.total_budget_sec * i / steps;
-    const xy: XY[] = [];
-    visitRoadCut(result, elapsed, 1, (a, b) => {
-      xy.push(a);
-      if (b) xy.push(b);
-    });
-    const outline = convexHull(xy);
+    const outline = convexHull(samples[i]);
     if (outline.length < 3) continue;
     const ring = resampleConvexRing(outline, SURFACE_RING_RES, cos);
     if (ring) sections.push({ elapsed, slice: i / subdivisions, outline, ring });
@@ -191,7 +242,7 @@ export function drawPrism(result: PrismResult, view: PrismView, onlySlice = fals
   const { ground, body } = out;
   paint(out.anchors, [start], [185, 28, 28, 255]);
   paint(out.anchors, [end], [29, 78, 216, 255]);
-  const { axis: [w, s], span } = prismFrame(result);
+  const { axis: [w, s], span, cos } = prismFrame(result);
   paint(out.axes, [[w, s, a.alt], [w, s, b.alt]], [79, 91, 111, 185]);
   const divisions = (b.alt - a.alt) < .3 * span ? 2 : 4;
   for (let i = 0; i <= divisions; i++) {
@@ -210,9 +261,14 @@ export function drawPrism(result: PrismResult, view: PrismView, onlySlice = fals
   // A straight road or a zero-slack trip may have no cross-section with area.
   // Preserve the exact windows for that case instead of widening a line.
   out.flatNetwork = hull && !envelope;
-  const features = result.data.features;
+  const selection = hasRoadDetail(result.metrics) ? displayRoads(result, view.roadDetail) : undefined;
+  const displayed = selection?.roads ?? result;
+  if (selection && selection.shown < selection.total) {
+    out.roadSummary = { shown: selection.shown, total: selection.total };
+  }
+  const features = displayed.data.features;
   const nRoads = features.reduce((n, f) => n + (f.geometry.type === 'MultiLineString' ? f.geometry.coordinates.length : 0), 0);
-  const stride = Math.max(1, Math.ceil(nRoads / 35000));
+  const stride = selection ? 1 : Math.max(1, Math.ceil(nRoads / 35000));
   out.limited = stride > 1;
   let sequence = 0;
   // When scrubbing a road prism we already have the static geometry on screen.
@@ -285,15 +341,16 @@ export function drawPrism(result: PrismResult, view: PrismView, onlySlice = fals
     }
   }
   if (network && (!continuous || envelope)) {
-    const sheetStride = single ? 1 : Math.max(1, Math.ceil(nRoads * count / 180000));
+    const sheetStride = single || selection ? 1 : Math.max(1, Math.ceil(nRoads * count / 180000));
     out.limited ||= sheetStride > 1;
     const roadColor: Color = single ? blue : envelope
       ? [0, 119, 127, nRoads > 300 ? 65 : 150] : teal;
     for (let i = 0; i < count; i++) {
       if (single && view.slice !== i) continue;
-      const { lines, points, elapsed } = roadSlice(result, i, sheetStride);
+      const { lines, points, elapsed } = roadSlice(displayed, i, sheetStride);
       const height = z(elapsed);
-      for (const line of lines) paint(body, line.map(p => at(p, height)), roadColor);
+      const sheet = !single && out.roadSummary && nRoads > 1000 ? compactSheet(displayed, lines, cos, span) : lines;
+      for (const line of sheet) paint(body, line.map(p => at(p, height)), roadColor);
       for (const point of points) paint(body, [at(point, height)], blue);
     }
   }

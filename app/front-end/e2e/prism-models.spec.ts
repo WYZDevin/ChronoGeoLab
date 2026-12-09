@@ -121,6 +121,46 @@ test('Classic and both road models share anchors and export full time windows', 
   expect(errors).toEqual([]);
 });
 
+test('driving road detail changes the map without rebuilding or losing the side road in export', async ({ page }) => {
+  await page.route('https://basemaps.cartocdn.com/gl/*/style.json', route => route.fulfill({ json: {
+    version: 8, sources: {}, layers: [],
+  } }));
+  let builds = 0;
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/space-time-prism/execute')) builds++;
+  });
+  await page.goto('/');
+  await page.evaluate(([a, b]) => {
+    const { dispatch } = (window as TestWindow).__REDUX_STORE__;
+    [a, b].forEach(([lng, lat], i) => dispatch({ type: 'map/pushAnchor', payload: {
+      lng, lat, timestamp: Date.UTC(2025, 0, 15, 10, 30 * i), alt: i * 350, label: i ? 'Office' : 'Home',
+    } }));
+  }, [a, b]);
+  await page.getByRole('button', { name: 'Build Space-Time Prism' }).click();
+  await page.getByRole('button', { name: 'Network + Hull', exact: true }).click();
+  await page.getByLabel('Travel mode').selectOption('driving');
+  const tagged = { ...roads, features: roads.features.map((f, i) => ({
+    ...f, properties: { highway: i ? 'service' : 'primary' },
+  })) };
+  await page.getByLabel('Road network GeoJSON').setInputFiles({
+    name: 'drive.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(tagged)),
+  });
+  await page.getByRole('button', { name: 'Start Building' }).click();
+  const panel = page.getByRole('region', { name: 'Prism result' });
+  const detail = panel.getByLabel('Road detail');
+  await expect(detail).toHaveValue('auto');
+  await panel.getByLabel('Display').selectOption('single');
+  await detail.selectOption('main');
+  const notice = page.getByText(/Showing 2 of 3 road segments/);
+  await expect(notice).toBeVisible();
+  const exported = await exportResult(page);
+  expect(exported.summary.network_length_m).toBeCloseTo(900, 4);
+  expect(exported.features.some((f: GeoJSON.Feature) => f.properties?.edge_id === 2)).toBe(true);
+  await detail.selectOption('all');
+  await expect(notice).toHaveCount(0);
+  expect(builds).toBe(1);
+});
+
 test('untimed picks require local times and an infeasible rebuild clears the old result', async ({ page }) => {
   await page.route('https://basemaps.cartocdn.com/gl/*/style.json', route => route.fulfill({ json: {
     version: 8, sources: {}, layers: [],

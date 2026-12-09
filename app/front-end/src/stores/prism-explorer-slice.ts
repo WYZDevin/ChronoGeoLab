@@ -46,7 +46,7 @@ interface PrismExplorerState {
 }
 
 export const DEFAULT_PRISM_VIEW: PrismView = {
-  mode: 'continuous', slice: 0, focus: false, scale: 1, trajectory: true,
+  mode: 'continuous', slice: 0, focus: false, scale: 1, trajectory: true, roadDetail: 'auto',
 };
 
 const initialState: PrismExplorerState = {

@@ -83,7 +83,9 @@ docker compose down
 3. **Build a Space‑Time Prism.** Select two timed anchors and choose **Classic**
    for free movement or **Network-based** for directed roads. **Network + Hull**
    snaps the anchors to roads at zero time cost and wraps the road slices in a
-   translucent shell. **Original** keeps the road and dwell surface view shown
+   translucent shell. **Road detail** simplifies dense driving and transit
+   views while retaining all roads for analysis and export.
+   **Original** keeps the road and dwell surface view shown
    below. Click **Start Building**.
 
 <div align="center">

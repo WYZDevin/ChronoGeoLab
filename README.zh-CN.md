@@ -80,7 +80,8 @@ docker compose down
    一条可环绕、平移和缩放的 3D 带状轨迹。
 3. **构建时空棱柱。** 选好起止锚点后，可用 **Classic** 查看自由移动范围，
    或用 **Network-based** 分析有向路网。**Network + Hull** 将锚点吸附到道路上，
-   不扣接入时间，并用半透明凸包展示路网切片。下图使用 **Original** 模式。
+   不扣接入时间，并用半透明凸包展示路网切片。驾车和公交视图可通过 **Road detail**
+   隐藏支路，计算和导出保留完整可达路网。下图使用 **Original** 模式。
 
 <div align="center">
 <img src="docs/public/getting-started/visualized-trajectory.png" alt="可视化后的 3D 轨迹" width="49%">

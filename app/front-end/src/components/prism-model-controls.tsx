@@ -3,7 +3,7 @@ import { Download, Pause, Play } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { updateParams, updatePrismView, type PrismParams } from '@/stores/prism-explorer-slice';
 import { setViewState, updateLayer } from '@/stores/map-slice';
-import { isNetworkModel } from '@/interfaces/prism';
+import { hasRoadDetail, isNetworkModel } from '@/interfaces/prism';
 import type { PrismResult, PrismView } from '@/interfaces/prism';
 import { formatPrismTime } from '@/services/prism-geometry';
 import { prismCamera } from '@/services/prism-result';
@@ -237,14 +237,26 @@ export function PrismResultControls({ result }: { result: PrismResult }) {
           <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-blue-600" />Latest departure</span>
         </div>
       )}
-      <label className="block">Display
-        <select className={field} value={view.mode}
-          onChange={e => { setPlaying(false); change({ mode: e.target.value as PrismView['mode'], slice: Math.floor(last / 2) }); }}>
-          <option value="continuous">{hull ? 'Continuous hull with road slices' : 'Continuous'}</option>
-          <option value="slices">Time slices</option>
-          <option value="single">Single slice</option>
-        </select>
-      </label>
+      <div className={hasRoadDetail(m) ? 'grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-3' : ''}>
+        <label className="block">Display
+          <select className={field} value={view.mode}
+            onChange={e => { setPlaying(false); change({ mode: e.target.value as PrismView['mode'], slice: Math.floor(last / 2) }); }}>
+            <option value="continuous">{hull ? 'Continuous hull with road slices' : 'Continuous'}</option>
+            <option value="slices">Time slices</option>
+            <option value="single">Single slice</option>
+          </select>
+        </label>
+        {hasRoadDetail(m) && (
+          <label className="block">Road detail
+            <select className={field} value={view.roadDetail}
+              onChange={e => { setPlaying(false); change({ roadDetail: e.target.value as PrismView['roadDetail'] }); }}>
+              <option value="auto">Automatic</option>
+              <option value="main">Main roads</option>
+              <option value="all">All roads (slower)</option>
+            </select>
+          </label>
+        )}
+      </div>
       {view.mode === 'single' && (
         <div>
           <div className="flex justify-between tabular-nums"><span>{clock}</span><span>{view.slice + 1} / {last + 1}</span></div>

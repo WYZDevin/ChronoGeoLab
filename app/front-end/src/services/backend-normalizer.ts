@@ -377,6 +377,9 @@ function normalizeSpaceTimePrism(fc: any, outputIndex: number): FeatureCollectio
         if (props.windows_sec.length !== count) {
           throw new Error('Prism geometry does not match its time windows.');
         }
+        if (props.road_tiers != null && (!Array.isArray(props.road_tiers) || props.road_tiers.length !== count)) {
+          throw new Error('Prism geometry does not match its road tiers.');
+        }
       }
       return { type: 'Feature' as const, geometry: f.geometry, properties: props };
     }

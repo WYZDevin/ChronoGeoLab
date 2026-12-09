@@ -153,6 +153,13 @@ Each output is a GeoJSON FeatureCollection, identified by `_dataset_type`.
 | Network-based, Network + Hull | `network-pna` | Batches of two-coordinate MultiLineString members with parallel `windows_sec` entries `[earliest0, latest0, earliest1, latest1, edge_id]`. Only Network-based uses negative IDs −1 and −2 for A and B access. A stationary solution can be a Point with `[[0,T]]`. |
 | All three | `prism-anchors` | Two timed Points with `anchor_role`, `anchor_label`, `z`, `_timestamp`, `prism_model`, `total_budget_sec`, `shortest_path_sec`, `min_activity_sec`, `max_activity_sec`, `time_slices` and `speed_mode`. Classic adds `speed_kmh`. Both network modes add `speed_factor`, `network_length_m`, `snap_a_m`, `snap_b_m` and `access_sec`. |
 
+Each `network-pna` MultiLineString also carries a `road_tiers` array aligned
+with its members and `windows_sec`. Tier 0 denotes anchor access, 1 motorway
+or trunk, 2 primary, 3 secondary, 4 tertiary or unknown, 5 residential,
+living street or unclassified, and 6 service or track. Ramps inherit the parent
+road tier. The viewer accepts older responses without this optional metadata.
+Tiers drive display filtering only. All feasible intervals remain in the response.
+
 With `network-hull`, anchor geometries are snapped to the roads. Each anchor
 retains its original coordinates in `input_lng` and `input_lat`. The snap
 distances are reported in metres and `access_sec` is zero. The viewer builds

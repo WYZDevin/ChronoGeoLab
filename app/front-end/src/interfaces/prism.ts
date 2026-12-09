@@ -7,12 +7,14 @@ export function isNetworkModel(mode: string): mode is 'network-based' | 'network
 }
 
 export type PrismPart = 'envelope' | 'body' | 'ground' | 'forward' | 'backward' | 'axes' | 'anchors';
+export type RoadDetail = 'auto' | 'main' | 'all';
 export type PrismView = {
   mode: 'continuous' | 'slices' | 'single';
   slice: number;
   focus: boolean;
   scale: number;
   trajectory: boolean;
+  roadDetail: RoadDetail;
 };
 
 export interface PrismMetrics {
@@ -30,6 +32,10 @@ export interface PrismMetrics {
   snap_a_m?: number;
   snap_b_m?: number;
   access_sec?: number;
+}
+
+export function hasRoadDetail(metrics: PrismMetrics): boolean {
+  return isNetworkModel(metrics.prism_model) && ['driving', 'transit'].includes(metrics.speed_mode);
 }
 
 // Seconds relative to the earlier anchor, then the source edge (-1/-2 for access).
@@ -57,6 +63,7 @@ export type PrismDrawing = Record<PrismPart, Marks> & {
   labels: { position: Position; text: string }[];
   anchorsPair: [SelectedAnchor, SelectedAnchor];
   limited: boolean;
+  roadSummary?: { shown: number; total: number };
   activeHull?: Position[];
   flatNetwork?: boolean;
 };

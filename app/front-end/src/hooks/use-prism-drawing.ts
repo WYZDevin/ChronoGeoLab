@@ -12,7 +12,7 @@ export function usePrismDrawing(result: PrismResult | undefined, view: PrismView
   const worker = useRef<Worker>();
   const query = useRef(0);
   const hasBase = useRef(false);
-  const { focus, scale, mode, slice } = view;
+  const { focus, scale, mode, slice, roadDetail } = view;
   useEffect(() => {
     hasBase.current = false;
     if (!result) { setFrame(undefined); return; }
@@ -33,12 +33,12 @@ export function usePrismDrawing(result: PrismResult | undefined, view: PrismView
     w.postMessage({ jobId: ++query.current, result });
     return () => { w.terminate(); worker.current = undefined; };
   }, [result]);
-  useEffect(() => { hasBase.current = false; }, [focus, scale, mode]);
+  useEffect(() => { hasBase.current = false; }, [focus, scale, mode, roadDetail]);
   useEffect(() => {
     worker.current?.postMessage({
-      jobId: ++query.current, view: { focus, scale, mode, slice },
+      jobId: ++query.current, view: { focus, scale, mode, slice, roadDetail },
       onlySlice: mode === 'single' && hasBase.current,
     });
-  }, [result, focus, scale, mode, slice]);
+  }, [result, focus, scale, mode, slice, roadDetail]);
   return frame?.source === result ? { drawing: frame?.drawing, failed: frame?.failed } : {};
 }

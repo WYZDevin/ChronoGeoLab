@@ -8,7 +8,8 @@ export function convexHull(pts: [number, number][]): [number, number][] {
     const l = u[u.length - 1];
     if (!l || l[0] !== q[0] || l[1] !== q[1]) u.push(q);
   }
-  if (u.length < 3) return [];
+  // A point or segment can still be an extreme of a larger union of hulls.
+  if (u.length < 3) return u;
   const cross = (o: number[], a: number[], b: number[]) =>
     (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   const lower: [number, number][] = [];

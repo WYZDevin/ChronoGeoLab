@@ -279,3 +279,27 @@ def test_network_hull_download_covers_detours_after_free_snaps(monkeypatch):
     opts = _options(prismMode="network-hull", roadNetworkData=None)
     _, anchors = execute_anchor_prism(_anchor(-650, 0), _anchor(650, 1300), opts)
     assert anchors.shortest_path_sec[0] == pytest.approx(2 * math.hypot(490, 400))
+
+
+@pytest.mark.parametrize("mode", ["network-based", "network-hull"])
+def test_network_display_tiers_follow_clipped_fragments_and_preserve_local_roads(client, mode):
+    opts = _options(
+        _way((0, 0), (200, 0), highway="primary_link"),
+        _way((200, 0), (400, 0), highway="residential"),
+        _way((200, 0), (200, 500), highway="service"),
+        prismMode=mode,
+        speedMode="driving",
+        _anchorA=_anchor(0, 0, 10),
+        _anchorB=_anchor(400, 120, 10),
+    )
+    response = client.post("/api/v1/tools/space-time-prism/execute", json={"options": opts})
+    assert response.status_code == 200
+    roads, anchors = response.json["outputs"]
+    ranks = {}
+    for feature in roads["features"]:
+        p = feature["properties"]
+        assert len(p["road_tiers"]) == len(feature["geometry"]["coordinates"])
+        for w, tier in zip(p["windows_sec"], p["road_tiers"], strict=True):
+            ranks[w[4]] = tier
+    assert ranks == {0: 2, 1: 5, 2: 6, **({-1: 0, -2: 0} if mode == "network-based" else {})}
+    assert 400 < anchors["features"][0]["properties"]["network_length_m"] < 900

@@ -82,6 +82,24 @@ has area, the viewer falls back to the road time windows.
 The shell can bridge gaps between roads. Its area and volume play no part
 in the PNA, reachability, activity times or GeoJSON export.
 
+### Road detail in both network models
+
+Driving and transit views use one selection for the ground, 3D roads and
+playback. The viewer keeps access links, segments along fastest routes and
+roads within ten seconds of either anchor. It drops lower road classes first,
+keeping ramps with the corresponding highway class. Automatic targets up to
+15,000 segments and decreases that target above 15 slices. Main roads targets
+7,500 and prioritizes secondary roads and above. On single-class or untagged
+networks that still exceed the target, the viewer favors smaller detours from
+the fastest trip. Protected segments and equal-cost ties can exceed the target.
+
+On dense, filtered stacks the viewer can merge two adjacent segments through
+a degree-two vertex when the deviation is at most 0.5 m. Ground geometry and
+individual time slices retain the selected road coordinates. All roads restores
+the full set. Full-network hulls reuse the boundaries of segments present over
+identical sample intervals and include each partially clipped segment at the
+corresponding instant. Filtering never changes those boundaries.
+
 ## Original
 
 The following pipeline describes the retained **Original** option

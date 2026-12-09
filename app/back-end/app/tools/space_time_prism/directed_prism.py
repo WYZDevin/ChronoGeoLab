@@ -27,6 +27,19 @@ from .ppa_engine.snap import EdgeIndex, snap_origin_to_graph
 from .ppa_engine.speed_adjust import resolve_speed_factor
 from .road_network import _auto_utm_crs
 
+# Display metadata only. Keep ramps at the same tier as their parent road.
+_ROAD_TIERS = {
+    "motorway": 1, "trunk": 1, "primary": 2, "secondary": 3, "tertiary": 4,
+    "residential": 5, "living_street": 5, "unclassified": 5, "service": 6, "track": 6,
+}
+
+
+def _road_tier(graph, edge):
+    if edge < 0:
+        return 0  # access to either anchor
+    highway = (graph.edge_highway[edge] or "").lower().removesuffix("_link")
+    return _ROAD_TIERS.get(highway, 4)
+
 
 def _roads(p1, p2, opts, profile, cutoff, area):
     cap = opts.get("maxAnalysisAreaKm2")
@@ -234,6 +247,7 @@ def _features(graph, edges, candidates, da, db, budget, activity, area):
                     "geometry": multilinestrings(lines),
                     "_dataset_type": "network-pna",
                     "windows_sec": times,
+                    "road_tiers": [_road_tier(graph, w[4]) for w in times],
                 }
             )
         coords.clear()

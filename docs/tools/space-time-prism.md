@@ -62,6 +62,14 @@ judge reachability. Clear **3D convex hull** to inspect just the roads or hide
 If the sections are all points or straight lines, the continuous view shows
 the road time windows. The shell is only a visual aid and is omitted from exports.
 
+**Road detail** controls the ground layer, 3D roads and playback together in
+the driving and transit profiles of Network-based and Network + Hull.
+**Automatic** hides minor streets on dense networks. **Main roads** gives a
+lighter view. Choose **All roads (slower)** to inspect every local street.
+The map reports how many segments are displayed when filtering is active.
+Changing detail reuses the current result. The blue shell, travel times,
+reachable length and GeoJSON always use the full feasible network.
+
 **Focused 3D view** isolates the prism and rescales only its vertical display.
 It opens automatically if the trajectory's height would make the prism very
 small or flat. Turn focus off to restore the trajectory scale. Use **Edit
@@ -70,9 +78,9 @@ without a new backend request.
 
 **Export prism GeoJSON** saves the computed projection, timed slices, anchors,
 settings, summary and warnings. Network exports include every feasible
-subsegment and its endpoint time windows. Dense network overviews may be
-sampled for rendering. A map notice flags this and the single time slice and
-export retain full detail. See the [algorithm](/tools/space-time-prism-algorithm)
+subsegment and its endpoint time windows. For walking, cycling and custom speed,
+dense overviews may be sampled and single slices retain all intervals.
+See the [algorithm](/tools/space-time-prism-algorithm)
 and [API fields](/reference/api#space-time-prism-models).
 
 ## Original parameters

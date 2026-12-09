@@ -572,6 +572,12 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
           These road slices form only points or lines, so there is no 3D hull to display.
         </span>
       )}
+      {drawing?.roadSummary && (
+        <span className="pointer-events-none absolute top-4 right-4 max-w-xs rounded bg-white/95 p-2 text-xs text-gray-700 shadow">
+          Showing {drawing.roadSummary.shown.toLocaleString()} of {drawing.roadSummary.total.toLocaleString()} road
+          segments. Analysis and export use all roads.
+        </span>
+      )}
       {drawing?.limited && (
         <span className="absolute bottom-20 left-4 max-w-xs rounded bg-amber-50 p-2 text-xs text-amber-900 shadow">
           Dense network · overview simplified for display. Single slices and GeoJSON retain all intervals.
