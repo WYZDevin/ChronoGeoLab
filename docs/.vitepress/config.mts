@@ -68,6 +68,7 @@ export default defineConfig({
           items: [
             { text: 'Preparing Your Data', link: '/guide/data-format' },
             { text: 'Running an Analysis', link: '/guide/workflow' },
+            { text: 'AI Assistant', link: '/guide/assistant' },
             { text: 'Map Controls & Pins', link: '/guide/map-controls' },
           ],
         },

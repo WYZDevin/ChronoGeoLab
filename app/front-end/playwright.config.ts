@@ -8,18 +8,28 @@ export default defineConfig({
     baseURL: 'http://localhost:5173',
     headless: true,
     viewport: { width: 1280, height: 900 },
-    // deck.gl needs WebGL — use chromium with GPU disabled for CI stability
+    // Use software WebGL for deck.gl on headless machines without a GPU.
     launchOptions: {
-      args: ['--disable-gpu', '--disable-software-rasterizer'],
+      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+      args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     },
   },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
   ],
-  webServer: {
-    command: 'npm run dev',
-    url: 'http://localhost:5173',
-    reuseExistingServer: true,
-    timeout: 30_000,
-  },
+  webServer: [
+    {
+      command: 'uv run python -m flask --app app run -p 8000',
+      cwd: '../back-end',
+      url: 'http://localhost:8000/api/v1/health',
+      reuseExistingServer: true,
+      timeout: 30_000,
+    },
+    {
+      command: 'npm run dev',
+      url: 'http://localhost:5173',
+      reuseExistingServer: true,
+      timeout: 30_000,
+    },
+  ],
 });

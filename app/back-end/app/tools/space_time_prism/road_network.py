@@ -176,7 +176,12 @@ def _fetch_osm_roads(
     north = maxy + buffer_deg
     east  = maxx + buffer_deg
 
+    # The directed model has a separate cache namespace. Original downloads
+    # retain their original road filters and schema.
+    directed = (mode or "").startswith("directed-")
     classes = _DOWNLOAD_HIGHWAYS.get(mode or "")
+    if mode in ("directed-driving", "directed-transit"):
+        classes = (*_DOWNLOAD_HIGHWAYS["driving"], "residential", "service", "living_street")
     hw_selector = f'["highway"~"^({"|".join(classes)})$"]' if classes else '["highway"]'
     query = (
         f'[out:json][timeout:90];'
@@ -244,6 +249,11 @@ def _fetch_osm_roads(
             "maxspeed": tags.get("maxspeed", ""),
             "name": tags.get("name", ""),
             "osm_id": e["id"],
+            **({key: tags.get(key, "") for key in (
+                "oneway", "oneway:bicycle", "oneway:foot", "junction", "access",
+                "motor_vehicle", "vehicle", "bicycle", "foot", "bus",
+                "maxspeed:forward", "maxspeed:backward",
+            )} if directed else {}),
         })
 
     if not rows:

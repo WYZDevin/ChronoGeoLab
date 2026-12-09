@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
-import { setViewState, setMapStyle, pushAnchor, setAnimationProgress, setAnimationPlaying } from '@/stores/map-slice';
-import { setAnchorA, setAnchorB, updateParams } from '@/stores/prism-explorer-slice';
+import { setViewState, setMapStyle, pushAnchor, clearAnchors, clearSelectedAnchor, setAnimationProgress, setAnimationPlaying } from '@/stores/map-slice';
+import { usePrismDrawing } from '@/hooks/use-prism-drawing';
+import { setAnchorA, setAnchorB, selectPrismResult } from '@/stores/prism-explorer-slice';
 import { addPin, removePin, type Pin } from '@/stores/pin-slice';
 import { selectResearchAreaGeoJSON } from '@/stores/research-area-slice';
-import { createDeckLayers } from '@/services/layer-factory';
+import { createDeckLayers, createPrismAnchorStems } from '@/services/layer-factory';
 import { ScatterplotLayer, LineLayer, GeoJsonLayer } from '@deck.gl/layers';
 import { WebMercatorViewport } from '@deck.gl/core';
-import type { FeatureCollection } from '@/interfaces/data-interfaces';
-import type { MapViewState } from '@/interfaces/map-types';
+import type { FeatureCollection, TrajectoryTimeProperties } from '@/interfaces/data-interfaces';
+import type { MapViewState, PrismAnchorPair, PrismAnchorSlot, SelectedAnchor } from '@/interfaces/map-types';
 import { Map } from 'react-map-gl/maplibre';
 import DeckGL from '@deck.gl/react';
 import { MapLegend } from './map-legend';
 import { MapControls } from './map-controls';
 import { PrismIllustration } from './prism-illustration';
+import { PrismAnchorLetter, PrismAnchorRow } from './prism-anchor-row';
 import { resolveMapStyleProp, skyGradientClass } from '@/utils/map-styles';
+import { formatAlignedTime } from '@/utils/axes-utils';
+import { PROCESSED_HEIGHT_FIELD } from '@/utils/constants';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 type LngLatBounds = [[number, number], [number, number]];
@@ -73,6 +77,7 @@ function fitViewToBounds(bounds: LngLatBounds, width: number, height: number): P
 const TOOLTIP_HIDDEN_KEYS = new Set([
   '_geojson', '_layer_config', '_dataset_type', '_original_index',
   '_sequence', '_time_progress', '_is_stay_point', '_stay_cluster',
+  '_interpolated_start',
 ]);
 
 interface HoverInfo {
@@ -88,7 +93,9 @@ interface DeckMapViewProps {
 
 export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
   const dispatch = useAppDispatch();
-  const { viewState, mapStyle, datasets, layers: layerDescriptors, animation } = useAppSelector(s => s.map);
+  const {
+    viewState, mapStyle, datasets, layers: layerDescriptors, selectedAnchors, animation, trajectoryTimeWindow,
+  } = useAppSelector(s => s.map);
   const settingsMapStyle = useAppSelector(s => s.settings.defaultMapStyle);
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
   const animFrameRef = useRef<number>(0);
@@ -122,7 +129,7 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
     }
 
     const speed = animation.speed;
-    const slices = animation.sliceCount;
+    const slices = trajectoryTimeWindow ? 0 : animation.sliceCount;
     accumRef.current = 0;
 
     const tick = (now: number) => {
@@ -176,17 +183,32 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
     lastTickRef.current = 0;
     animFrameRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animFrameRef.current);
-  }, [animation.isPlaying, animation.speed, animation.sliceCount, dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [animation.isPlaying, animation.speed, animation.sliceCount, trajectoryTimeWindow, dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Prism explorer state (must be before layers memo that references these)
   const prismMode = useAppSelector(s => s.prismExplorer.mode);
   const prismAnchorA = useAppSelector(s => s.prismExplorer.anchorA);
   const prismAnchorB = useAppSelector(s => s.prismExplorer.anchorB);
   const isExplorerActive = prismMode !== 'idle';
+  const result = useAppSelector(selectPrismResult);
+  const prismView = useAppSelector(s => s.prismExplorer.view);
+  const { drawing, failed } = usePrismDrawing(result, prismView);
+  const shownLayers = useMemo(() => {
+    if (!result) return layerDescriptors;
+    if (prismView.focus) return layerDescriptors.filter(l => l.type === 'prism');
+    return prismView.trajectory ? layerDescriptors : layerDescriptors.filter(l => !l.trajectoryGroupId);
+  }, [result, prismView.focus, prismView.trajectory, layerDescriptors]);
 
   // Pin-point mode
   const pinMode = useAppSelector(s => s.pin.pinMode);
   const pins = useAppSelector(s => s.pin.pins);
+
+  const visibleAnchors = useMemo<PrismAnchorPair>(() => {
+    if (pinMode) return [null, null];
+    if (drawing) return shownLayers.some(l => l.config.prismPart === 'anchors' && l.isVisible)
+      ? drawing.anchorsPair : [null, null];
+    return isExplorerActive ? [prismAnchorA, prismAnchorB] : selectedAnchors;
+  }, [pinMode, isExplorerActive, prismAnchorA, prismAnchorB, selectedAnchors, drawing, shownLayers]);
 
   // Spread a plain copy — Immer freezes Redux state objects, but deck.gl's
   // controller mutates viewState (adds `padding`, `transitionDuration`, etc.)
@@ -195,81 +217,14 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
 
   // Build deck.gl layers from descriptors (ephemeral, not stored)
   const baseLayers = useMemo(
-    () => createDeckLayers(layerDescriptors, datasets, animation.currentProgress, animation.mode, animation.sliceCount),
-    [layerDescriptors, datasets, animation.currentProgress, animation.mode, animation.sliceCount],
+    () => createDeckLayers(
+      shownLayers, datasets, animation.currentProgress, animation.mode,
+      trajectoryTimeWindow ? 0 : animation.sliceCount, trajectoryTimeWindow, drawing,
+    ),
+    [shownLayers, datasets, animation.currentProgress, animation.mode, animation.sliceCount, trajectoryTimeWindow, drawing],
   );
 
-  // Overlay layers for prism explorer anchor markers + provisional A→B line
-  const explorerOverlayLayers = useMemo(() => {
-    if (!isExplorerActive) return [];
-    const overlays: any[] = [];
-
-    // Anchor A marker + vertical stem
-    if (prismAnchorA) {
-      overlays.push(
-        new LineLayer({
-          id: 'prism-anchor-a-stem',
-          data: [prismAnchorA],
-          getSourcePosition: (d: any) => [d.lng, d.lat, 0],
-          getTargetPosition: (d: any) => [d.lng, d.lat, d.alt ?? 0],
-          getColor: [220, 50, 50, 160],
-          getWidth: 2,
-          widthUnits: 'pixels' as const,
-          pickable: false,
-        }),
-        new ScatterplotLayer({
-          id: 'prism-anchor-a-marker',
-          data: [prismAnchorA],
-          getPosition: (d: any) => [d.lng, d.lat, d.alt ?? 0],
-          getFillColor: [220, 50, 50, 220],
-          getLineColor: [255, 255, 255, 255],
-          getRadius: 60,
-          radiusUnits: 'meters' as const,
-          radiusMinPixels: 8,
-          radiusMaxPixels: 20,
-          filled: true,
-          stroked: true,
-          lineWidthUnits: 'pixels' as const,
-          getLineWidth: 3,
-          pickable: false,
-        }),
-      );
-    }
-
-    // Anchor B marker + vertical stem
-    if (prismAnchorB) {
-      overlays.push(
-        new LineLayer({
-          id: 'prism-anchor-b-stem',
-          data: [prismAnchorB],
-          getSourcePosition: (d: any) => [d.lng, d.lat, 0],
-          getTargetPosition: (d: any) => [d.lng, d.lat, d.alt ?? 0],
-          getColor: [50, 100, 220, 160],
-          getWidth: 2,
-          widthUnits: 'pixels' as const,
-          pickable: false,
-        }),
-        new ScatterplotLayer({
-          id: 'prism-anchor-b-marker',
-          data: [prismAnchorB],
-          getPosition: (d: any) => [d.lng, d.lat, d.alt ?? 0],
-          getFillColor: [50, 100, 220, 220],
-          getLineColor: [255, 255, 255, 255],
-          getRadius: 60,
-          radiusUnits: 'meters' as const,
-          radiusMinPixels: 8,
-          radiusMaxPixels: 20,
-          filled: true,
-          stroked: true,
-          lineWidthUnits: 'pixels' as const,
-          getLineWidth: 3,
-          pickable: false,
-        }),
-      );
-    }
-
-    return overlays;
-  }, [isExplorerActive, prismAnchorA, prismAnchorB]);
+  const anchorStems = useMemo(() => createPrismAnchorStems(visibleAnchors), [visibleAnchors]);
 
   // Dropped pins: a head at the feature's elevation with a stem down to the
   // ground (z = 0) and a ground contact dot. depthTest:false keeps them visible
@@ -370,8 +325,8 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
   }, [researchArea, researchAreaEnabled, researchAreaVisible]);
 
   const deckLayers = useMemo(
-    () => [...researchAreaOverlayLayers, ...baseLayers, ...explorerOverlayLayers, ...pinOverlayLayers],
-    [researchAreaOverlayLayers, baseLayers, explorerOverlayLayers, pinOverlayLayers],
+    () => [...researchAreaOverlayLayers, ...baseLayers, ...anchorStems, ...pinOverlayLayers],
+    [researchAreaOverlayLayers, baseLayers, anchorStems, pinOverlayLayers],
   );
 
   const mapStyleProp = resolveMapStyleProp(mapStyle);
@@ -448,11 +403,47 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
       return;
     }
 
+    const times: TrajectoryTimeProperties = properties;
+    const displayTime = typeof times._elapsed_ms === 'number' && Number.isFinite(times._elapsed_ms)
+      ? formatAlignedTime(times._elapsed_ms)
+      : undefined;
+
+    if (typeof properties._stay_start_ms === 'number' &&
+        typeof properties._stay_end_ms === 'number') {
+      const stay = {
+        User: properties._user_id,
+        Location: properties._stay_label,
+        'Original Start (UTC)': new Date(properties._stay_start_ms).toISOString(),
+        'Original End (UTC)': new Date(properties._stay_end_ms).toISOString(),
+        'Display Midpoint': displayTime,
+        'Duration (seconds)': properties._stay_duration,
+        'GPS Points': properties._stay_point_count,
+      };
+      setHoverInfo({
+        x: info.x,
+        y: info.y,
+        properties: Object.fromEntries(Object.entries(stay).filter(([, value]) => value != null)),
+      });
+      return;
+    }
+
     // Filter out internal keys
-    const filtered: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(properties)) {
-      if (!TOOLTIP_HIDDEN_KEYS.has(k) && !k.startsWith('_layer_') && v != null) {
-        filtered[k] = v;
+    const originalTime = times._original_timestamp_ms;
+    const filtered: Record<string, unknown> = { ...properties };
+    if (typeof originalTime === 'number' && Number.isFinite(originalTime)) {
+      delete filtered._timestamp;
+      delete filtered._original_timestamp_ms;
+      delete filtered._elapsed_ms;
+      filtered['Original Time (UTC)'] = new Date(originalTime).toISOString();
+      if (properties._interpolated_start && typeof times._timestamp === 'number') {
+        filtered['Clipped Start'] = displayTime ?? new Date(times._timestamp).toISOString();
+      } else if (displayTime) {
+        filtered['Display Time'] = displayTime;
+      }
+    }
+    for (const [k, v] of Object.entries(filtered)) {
+      if (TOOLTIP_HIDDEN_KEYS.has(k) || k.startsWith('_layer_') || v == null) {
+        delete filtered[k];
       }
     }
 
@@ -463,9 +454,6 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
 
     setHoverInfo({ x: info.x, y: info.y, properties: filtered });
   }, []);
-
-  // Legacy anchors (workflow-based prism)
-  const selectedAnchors = useAppSelector(s => s.map.selectedAnchors);
 
   // Click handler — routes to explorer or legacy anchors
   const onClick = useCallback((info: { object?: unknown; coordinate?: number[] }) => {
@@ -489,7 +477,7 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
     if (props.latitude != null && props.longitude != null) {
       lat = props.latitude as number;
       lng = props.longitude as number;
-      alt = (props._height as number) ?? 0;
+      alt = (props[PROCESSED_HEIGHT_FIELD] as number) ?? 0;
       timestamp = (props._timestamp as number) ?? 0;
       const stayId = props._stay_id as number | undefined;
       label = stayId != null
@@ -533,14 +521,13 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
 
     if (lng == null || lat == null) return;
 
-    if (prismMode === 'selectingA') {
-      dispatch(setAnchorA({ lng, lat, alt, timestamp, label }));
-    } else if (prismMode === 'selectingB') {
-      dispatch(setAnchorB({ lng, lat, alt, timestamp, label }));
-    } else {
-      dispatch(pushAnchor({ lng, lat, alt, timestamp, label }));
-    }
-  }, [dispatch, prismMode, pinMode]);
+    const trajectoryId = layerDescriptors.find(l => l.id === clickedLayerId)?.trajectoryGroupId;
+    const userId = props._user_id == null ? undefined : String(props._user_id);
+    const anchor = { lng, lat, alt, timestamp, label, trajectoryId, userId };
+    if (prismMode === 'selectingA') dispatch(setAnchorA(anchor));
+    else if (prismMode === 'selectingB') dispatch(setAnchorB(anchor));
+    else if (prismMode === 'idle') dispatch(pushAnchor(anchor));
+  }, [dispatch, prismMode, pinMode, layerDescriptors]);
 
   // Backdrop for the transparent above-horizon region at high pitch — the map
   // paints no sky, so the container background shows through. Follows the
@@ -569,10 +556,30 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
           maxPitch={85}
         />
       </DeckGL>
+      {(visibleAnchors[0] || visibleAnchors[1]) && (
+        <PrismAnchorMarkers anchors={visibleAnchors} viewState={viewState} width={width} height={height} />
+      )}
       <MapControls />
       <MapLegend />
-      <PrismIllustration />
-      {!isExplorerActive && selectedAnchors.length > 0 && <AnchorSelectionBadge anchors={selectedAnchors} />}
+      {!result && <PrismIllustration />}
+      {failed && (
+        <span role="alert" className="absolute bottom-20 left-4 rounded bg-red-50 p-2 text-xs text-red-900 shadow">
+          Prism rendering failed. Try a smaller time window or export the computed result.
+        </span>
+      )}
+      {drawing?.flatNetwork && (
+        <span className="absolute top-4 left-16 max-w-xs rounded bg-white/90 p-2 text-xs text-gray-700 shadow">
+          These road slices form only points or lines, so there is no 3D hull to display.
+        </span>
+      )}
+      {drawing?.limited && (
+        <span className="absolute bottom-20 left-4 max-w-xs rounded bg-amber-50 p-2 text-xs text-amber-900 shadow">
+          Dense network · overview simplified for display. Single slices and GeoJSON retain all intervals.
+        </span>
+      )}
+      {!isExplorerActive && !pinMode && (selectedAnchors[0] || selectedAnchors[1]) && (
+        <AnchorSelectionBadge anchors={selectedAnchors} />
+      )}
       {hoverInfo && <MapTooltip info={hoverInfo} />}
     </div>
   );
@@ -616,39 +623,27 @@ function MapTooltip({ info }: { info: HoverInfo }) {
 // Anchor selection badge (shows A/B picks for Space-Time Prism)
 // ---------------------------------------------------------------------------
 
-function AnchorSelectionBadge({ anchors }: { anchors: { lng: number; lat: number; alt: number; timestamp: number; label: string }[] }) {
+function AnchorSelectionBadge({ anchors }: { anchors: PrismAnchorPair }) {
   const dispatch = useAppDispatch();
+  const [anchorA, anchorB] = anchors;
 
   const handleBuildPrism = () => {
-    dispatch(updateParams({ prismMode: 'network', showPPA: true, showAxes: true }));
-    dispatch(setAnchorA(anchors[0]));
-    dispatch(setAnchorB(anchors[1]));
+    if (!anchorA || !anchorB) return;
+    dispatch(setAnchorA(anchorA));
+    dispatch(setAnchorB(anchorB));
+    dispatch(clearAnchors());
   };
 
   return (
-    <div className="absolute top-4 right-4 z-10 bg-white/95 dark:bg-gray-900/95 backdrop-blur-sm rounded-lg shadow-lg border border-blue-300 px-4 py-3 max-w-64">
+    <section aria-label="Prism Anchors" className="absolute top-4 right-4 z-10 bg-white/95 dark:bg-gray-900/95 backdrop-blur-sm rounded-lg shadow-lg border border-blue-300 px-3 py-3 w-60 max-w-[calc(100%-2rem)]">
       <div className="text-xs font-bold text-blue-700 dark:text-blue-300 mb-2 uppercase tracking-wide">
         Prism Anchors
       </div>
       <div className="space-y-1">
-        <div className="flex items-center gap-2 text-sm">
-          <span className="w-5 h-5 rounded-full bg-red-500 text-white text-xs flex items-center justify-center font-bold flex-shrink-0">A</span>
-          <span className="text-gray-700 dark:text-gray-300 truncate">
-            {anchors[0]?.label ?? 'Click a point on the map'}
-          </span>
-        </div>
-        <div className="flex items-center gap-2 text-sm">
-          <span className="w-5 h-5 rounded-full bg-blue-500 text-white text-xs flex items-center justify-center font-bold flex-shrink-0">B</span>
-          <span className="text-gray-700 dark:text-gray-300 truncate">
-            {anchors.length >= 2
-              ? anchors[1].label
-              : anchors.length === 1
-                ? 'Click another point'
-                : '—'}
-          </span>
-        </div>
+        <PrismAnchorRow slot="A" anchor={anchorA} active={!anchorA} onClear={() => dispatch(clearSelectedAnchor('A'))} />
+        <PrismAnchorRow slot="B" anchor={anchorB} active={!!anchorA && !anchorB} onClear={() => dispatch(clearSelectedAnchor('B'))} />
       </div>
-      {anchors.length >= 2 && (
+      {anchorA && anchorB && (
         <button
           type="button"
           onClick={handleBuildPrism}
@@ -657,6 +652,54 @@ function AnchorSelectionBadge({ anchors }: { anchors: { lng: number; lat: number
           Build Space-Time Prism
         </button>
       )}
+    </section>
+  );
+}
+
+function PrismAnchorMarkers({ anchors, viewState, width, height }: {
+  anchors: PrismAnchorPair;
+  viewState: MapViewState;
+  width: number;
+  height: number;
+}) {
+  const viewport = new WebMercatorViewport({ ...viewState, width, height });
+  const project = (anchor: SelectedAnchor | null) => {
+    if (!anchor) return null;
+    const [x, y, z] = viewport.project([anchor.lng, anchor.lat, anchor.alt]);
+    if (!(z >= -1 && z <= 1 && x >= 0 && x <= width && y >= 0 && y <= height)) return null;
+    return { x, y };
+  };
+
+  const a = project(anchors[0]);
+  const b = project(anchors[1]);
+  // Two different times can share a map position, especially in the top-down view.
+  let offsetA = 0;
+  if (a && b && Math.abs(a.y - b.y) < 26) {
+    const gap = b.x - a.x;
+    offsetA = Math.max(0, (30 - Math.abs(gap)) / 2) * (gap < 0 ? 1 : -1);
+  }
+
+  const markers: { slot: PrismAnchorSlot; position: typeof a; offset: number }[] = [
+    { slot: 'A', position: a, offset: offsetA },
+    { slot: 'B', position: b, offset: -offsetA },
+  ];
+  return (
+    <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden">
+      {markers.map(({ slot, position, offset }) => position && (
+        <div key={slot} className="absolute" style={{ left: position.x, top: position.y }}>
+          {offset !== 0 && (
+            <span aria-hidden="true" className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-800 ring-1 ring-white" />
+          )}
+          <span
+            role="img"
+            aria-label={`Anchor ${slot} on map`}
+            className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full shadow-md ring-2 ring-white"
+            style={{ left: offset }}
+          >
+            <PrismAnchorLetter slot={slot} />
+          </span>
+        </div>
+      ))}
     </div>
   );
 }

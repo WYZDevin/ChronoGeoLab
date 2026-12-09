@@ -3,11 +3,17 @@
  * Never throws on network errors — returns null/false instead.
  */
 
+import type { AssistantRequest } from './assistant/contracts';
+
 export interface BackendToolInfo {
   id: string;
   name: string;
   version: string;
   executionPolicy: string;
+}
+
+function isLoopbackHttp(url: URL) {
+  return url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
 }
 
 class BackendApiService {
@@ -56,17 +62,95 @@ class BackendApiService {
     }
   }
 
+  // Check both ends of the browser-to-GIS connection before accepting a key.
+  get assistantOrigin(): string | null {
+    try {
+      const page = new URL(window.location.href);
+      const backend = new URL(this._baseUrl || '/', page);
+      if (backend.username || backend.password) return null;
+      const localPage = isLoopbackHttp(page);
+      const localBackend = isLoopbackHttp(backend);
+      // The desktop WebView and local browser can reach their loopback service directly.
+      if (localPage && localBackend && window.self === window.top) return backend.origin;
+      if (window.isSecureContext !== false
+        && (localPage || page.protocol === 'https:')
+        && (localBackend || backend.protocol === 'https:')) return backend.origin;
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  async assistantCapabilities(personal = false): Promise<unknown> {
+    try {
+      const query = personal ? '?provider=openrouter&tools=multi' : '?tools=multi';
+      const res = await fetch(`${this._baseUrl}/api/v1/assistant/capabilities${query}`, {
+        signal: AbortSignal.timeout(5000), cache: 'no-store', redirect: 'error',
+      });
+      if (personal && res.status === 403) return { reason: 'origin' };
+      if (personal && res.status === 404) return { reason: 'unsupported' };
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async desktopOpenRouterKey(session: string, key?: string): Promise<string | null> {
+    try {
+      const res = await fetch('/api/v1/desktop/openrouter-key', {
+        method: key === undefined ? 'GET' : 'PUT',
+        headers: {
+          'X-Desktop-Session': session,
+          ...(key === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        body: key === undefined ? undefined : JSON.stringify({ key }),
+        cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) return null;
+      if (key !== undefined) return '';
+      const data = await res.json();
+      return typeof data?.key === 'string' ? data.key : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async proposeAnalysis(body: AssistantRequest, target: string, token: string, signal: AbortSignal, openRouterKey = ''):
+    Promise<{ data: unknown } | { error: string }> {
+    if (openRouterKey && (!target.startsWith('openrouter:') || !this.assistantOrigin)) {
+      return { error: 'OpenRouter key entry requires a local connection or a trusted HTTPS site.' };
+    }
+    try {
+      const res = await fetch(`${this._baseUrl}/api/v1/assistant/plan`, {
+        method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(40000)]),
+        headers: {
+          'Content-Type': 'application/json', 'X-Assistant-Target': target,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(openRouterKey ? { 'X-OpenRouter-Key': openRouterKey } : {}),
+        },
+        body: JSON.stringify(body),
+        redirect: 'error',
+      });
+      const data = await res.json();
+      if (!res.ok) return { error: typeof data?.message === 'string' ? data.message : 'Planning failed.' };
+      return { data };
+    } catch {
+      return { error: 'Could not reach the planning service. Try again or use a preset.' };
+    }
+  }
+
   async executeTool(
     toolId: string,
     data: any,
     options: Record<string, any>,
     attributes?: Record<string, any>,
     sourceDatasetIds?: string[],
-    researchArea?: any
+    researchArea?: any,
+    signal?: AbortSignal
   ): Promise<any | null> {
     try {
       const res = await fetch(`${this._baseUrl}/api/v1/tools/${toolId}/execute`, {
-        method: 'POST',
+        method: 'POST', signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           data,

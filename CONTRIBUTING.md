@@ -56,13 +56,21 @@ uv sync
 uv run flask --app app run -p 8000
 ```
 
-Or from the repo root: `npm install && npm run dev` starts both, and
-`docker compose up --build` runs the full stack in containers. Docs:
-`npm run docs:dev` / `npm run docs:build`.
+From the repo root, run `./dev.sh` or `npm run dev` to start both services.
+The script uses Node.js 24 and curl, installs missing dependencies, and waits
+for Flask and the Vite API proxy before printing the app URL. Press Ctrl-C to
+stop both services. The launcher listens on `127.0.0.1` on ports 5173 and 8000.
+Open the URL it prints for OpenRouter setup. To test from another machine,
+forward the frontend port to your local machine. To bind to a network interface,
+set `FRONTEND_HOST` or `BACKEND_HOST`. Set `FRONTEND_PORT` and `BACKEND_PORT`
+to change the ports.
+To run the stack in containers, use `docker compose up --build`.
+Run `npm run docs:dev` or `npm run docs:build` to work on the docs.
 
-Environment: copy `.env.example` to `app/front-end/.env` if you need local
-config. `VITE_BACKEND_URL` defaults to `http://localhost:8000`;
-`VITE_MAPBOX_API_KEY` is optional (non-satellite basemaps work without it).
+Copy `.env.example` to `app/front-end/.env` if you need local configuration.
+The launcher uses Vite's local API proxy. To override the API URL when using
+the launcher, set `VITE_BACKEND_URL` in your shell. `VITE_MAPBOX_API_KEY` is
+optional (non-satellite basemaps work without it).
 
 ## Validation before opening a PR
 

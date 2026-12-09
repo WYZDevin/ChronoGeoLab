@@ -1,8 +1,9 @@
 import geopandas as gpd
+import pytest
 from shapely.geometry import Point
 
 from app.constants import PROCESSED_HEIGHT_FIELD
-from app.tools.space_time_prism import SpaceTimePrismTool
+from app.tools.space_time_prism import SpaceTimePrismTool, network_prism
 
 
 def test_pasta_outputs_aggregate_voxels_and_anchor_windows():
@@ -49,6 +50,17 @@ def test_pasta_outputs_aggregate_voxels_and_anchor_windows():
             "showVoxels": True,
             "maxVoxels": 100,
             "scenarioName": "baseline",
+            "roadNetworkData": {
+                "type": "FeatureCollection",
+                "features": [{
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [[-83.740, 42.280], [-83.735, 42.281], [-83.730, 42.282]],
+                    },
+                    "properties": {"highway": "residential"},
+                }],
+            },
         },
         {"time": "start_time"},
     )
@@ -143,3 +155,50 @@ def test_interactive_anchor_prism_api(client):
     assert payload["success"] is True
     assert payload["toolId"] == "space-time-prism"
     assert payload["outputs"][0]["features"][0]["properties"]["_dataset_type"] == "space-time-prism"
+
+
+@pytest.mark.parametrize(("mode", "gap_minutes", "expected_error"), [
+    ("walking", 121, "120-minute limit"),
+    ("driving", 90, "exceeds the 25,000.00 km² limit for driving"),
+])
+def test_road_prism_explorer_rejects_before_fetching(
+    client, monkeypatch, mode, gap_minutes, expected_error
+):
+    def unexpected_fetch(*args, **kwargs):
+        pytest.fail("rejected prism tried fetching roads")
+
+    monkeypatch.setattr(network_prism, "fetch_or_cache_osm_roads", unexpected_fetch)
+    start = 1_704_103_200_000
+    resp = client.post(
+        "/api/v1/tools/space-time-prism/execute",
+        json={"options": {
+            "analysisMode": "interactive",
+            "prismMode": "gps-road-network",
+            "speedMode": mode,
+            "_anchorA": {"lng": 0.0, "lat": 0.0, "timestamp": start},
+            "_anchorB": {"lng": 0.02, "lat": 0.0, "timestamp": start + gap_minutes * 60_000},
+        }},
+    )
+
+    assert resp.status_code == 400
+    payload = resp.get_json()
+    assert payload["success"] is False
+    assert payload["outputs"] == []
+    assert expected_error in payload["error"]
+
+
+def test_trajectory_prism_skips_only_overlong_windows(client, sample_points):
+    sample_points["features"][2]["properties"]["timestamp"] = "2025-01-15T13:05:00Z"
+    resp = client.post(
+        "/api/v1/tools/space-time-prism/execute",
+        json={
+            "data": sample_points,
+            "attributes": {"time": "timestamp"},
+            "options": {"speedMode": "driving"},
+        },
+    )
+
+    assert resp.status_code == 200
+    payload = resp.get_json()
+    assert {row["properties"]["_segment"] for row in payload["outputs"][0]["features"]} == {0}
+    assert any("longer than 120 minutes" in warning for warning in payload["runMeta"]["warnings"])

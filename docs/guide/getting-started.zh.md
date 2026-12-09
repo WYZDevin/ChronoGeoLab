@@ -60,8 +60,25 @@ docker run -d --name cgl-frontend -p 5173:80 yongzwu/chronogeolab-frontend:lates
 ::: tip 首次启动较慢
 首次启动需要下载镜像，可能耗时几分钟。如果看到
 **"name is already in use"**，说明容器已经存在——请改为在
-**Containers** 标签页中启动它。
+**Containers** 标签页中启动它。如果要安装新版本，请按下面的更新步骤操作，
+不要只重启旧容器。
 :::
+
+### 更新已有安装
+
+即使 `latest` 镜像已经更新，Docker 也不会自动替换现有容器。在 Docker Desktop
+中停止并删除 `cgl-backend` 和 `cgl-frontend`，重新拉取两个镜像，再用相同端口
+重复方案 A。容器本身不保存状态，删除容器不会删除你上传的数据集或项目文件。
+
+也可以在终端中拉取镜像并重建两个容器：
+
+```bash
+docker pull yongzwu/chronogeolab-backend:latest
+docker pull yongzwu/chronogeolab-frontend:latest
+docker rm -f cgl-backend cgl-frontend
+docker run -d --name cgl-backend -p 8000:8000 yongzwu/chronogeolab-backend:latest
+docker run -d --name cgl-frontend -p 5173:80 yongzwu/chronogeolab-frontend:latest
+```
 
 ## 第 3 步——打开应用
 
@@ -86,6 +103,9 @@ docker run -d --name cgl-frontend -p 5173:80 yongzwu/chronogeolab-frontend:lates
    ![上传数据](/getting-started/data-source.png)
    ![映射坐标列](/getting-started/map-columns.png)
 
+   内置的个人示例包含精确的真实坐标和时间戳。请将其视为敏感数据；
+   在重新分发或展示可识别地点之前，请确认已获得适当授权。
+
 2. **选择工具。** 在 **Select Analysis Tool**（选择分析工具）界面中，
    选择 **3D Trajectory**。
 
@@ -106,24 +126,32 @@ docker run -d --name cgl-frontend -p 5173:80 yongzwu/chronogeolab-frontend:lates
 
 1. **设置锚点。** 在地图上点击家的位置放置**起始锚点**，再点击其中一个
    停留点放置**结束锚点**。棱柱将展示此人在这两个点之间可能到达的时空范围。
+   选点后，地图会立即显示红色 **A** 和蓝色 **B**。在对应行点击
+   **Clear**，再点地图即可重选该锚点。
 
    ![选择家的位置作为起始锚点](/getting-started/select-home-anchor.png)
    ![选择一个活动停留点作为结束锚点](/getting-started/select-end-anchor.png)
 
-2. **配置参数。** 点击 **Build Space-Time Prism**，设置面板会在右侧打开。
-   本示例使用 **60 km/h** 的出行速度，速度真实度（Speed Realism）为
-   **Free-flow**。如果想改用该用户的实际出行速度来近似，可将
-   **Speed Realism** 切换为 **Auto**。
+2. **配置参数。** 点击 **Build Space-Time Prism** 打开右侧面板。默认的 **Classic**
+   允许按给定的速度上限向任意方向移动。**Network-based** 沿有方向和通行限制的
+   道路计算可达范围。**Network + Hull** 沿用相同的路网规则，将锚点吸附到
+   可通行道路上，不扣接入时间。下图使用 **Original** 模式，选择驾车和 **Free-flow**。
+   切换模式会保留两个锚点，方便用同一段时间比较结果。
 
    ![时空棱柱设置](/getting-started/stp-tool-setting.png)
 
-3. **运行。** 点击 **Run**。根据锚点区域和参数设置的不同，计算耗时从
-   不到一分钟到几分钟不等。完成后，潜在停留时间的热力图会与 3D 棱柱视图
-   一同呈现。
+3. **生成棱柱。** 点击 **Start Building**。Classic 显示两个时间锥的交集和地面上的
+   椭圆投影。Network-based 显示每段可达道路的最早到达和最晚离开时间。
+   Network + Hull 用半透明凸包连接各时刻的路网切片。取消勾选 **3D convex hull**
+   即可查看内部路段。凸包可能覆盖不可达的街区，导出结果只记录道路、切片和锚点等
+   分析数据。Original 还会显示潜在停留时间热力图。
 
    ![时空棱柱结果](/getting-started/stp-result.png)
 
-4. **进一步观察。** 点击地图左下角的 **Focused 3D View**。它会放大棱柱，
+4. **进一步观察。** 在 Classic、Network-based 和 Network + Hull 的结果面板里，通过 **Display**
+   切换连续棱柱、分层切片和可播放的 **Single slice**。打开 **Focused 3D view**
+   可以单独调整时间轴高度，点击 **Export prism GeoJSON** 可导出完整结果。
+   使用 Original 时，点击地图左下角的 **Focused 3D View**。它会放大棱柱，
    并展示两个锚点之间每个时间切片上的潜在路径区域。按住右键拖拽可以改变
    视角，也可以点击播放按钮观看棱柱随时间变化的动画。
 

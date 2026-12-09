@@ -1,5 +1,7 @@
-import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import type { SelectedAnchor } from '@/interfaces/map-types';
+import type { RootState } from './store';
+import { createSelector, createSlice, PayloadAction } from '@reduxjs/toolkit';
+import type { PrismView } from '@/interfaces/prism';
+import type { PrismAnchorSlot, SelectedAnchor } from '@/interfaces/map-types';
 
 export type PrismExplorerMode = 'idle' | 'selectingA' | 'selectingB' | 'ready' | 'computing';
 
@@ -24,23 +26,12 @@ export interface PrismParams {
   speedAdjustment: 'off' | 'auto' | 'manual';
   /** Real speed = factor × profile speed (used when speedAdjustment='manual'). */
   speedFactor: number;
-  // PPA road-network mode (gps-road-network):
-  // T (totalBudgetMinutes) — total time budget per GPS origin
-  // A (minActivityMinutes) — reused above; minimum activity time at destination
-  // maxOrigins             — cap on GPS points sampled between anchors
+  /**
+   * Optional total-time-budget override (minutes) for the road-network prism.
+   * When set, it replaces the default T = t_B − t_A derived from the two
+   * anchor timestamps.
+   */
   totalBudgetMinutes: number;
-  maxOrigins: number;
-  /**
-   * Merge consecutive GPS samples whose locations stay within this radius
-   * (metres) into a single PPA at the cluster centroid. 0 disables merging.
-   */
-  clusterRadiusMeters: number;
-  /**
-   * Per-origin cap on emitted reachable road segments — sorted by dwell
-   * time (closest to origin first) and the lowest-dwell fringe is dropped
-   * when the count exceeds the cap. 0 disables the cap.
-   */
-  maxSegmentsPerOrigin: number;
 }
 
 interface PrismExplorerState {
@@ -48,17 +39,23 @@ interface PrismExplorerState {
   anchorA: SelectedAnchor | null;
   anchorB: SelectedAnchor | null;
   params: PrismParams;
+  view: PrismView;
   /** Dataset/layer IDs owned by the explorer — removed on recompute or close */
   ownedDatasetIds: string[];
   ownedLayerIds: string[];
 }
 
+export const DEFAULT_PRISM_VIEW: PrismView = {
+  mode: 'continuous', slice: 0, focus: false, scale: 1, trajectory: true,
+};
+
 const initialState: PrismExplorerState = {
   mode: 'idle',
   anchorA: null,
   anchorB: null,
+  view: DEFAULT_PRISM_VIEW,
   params: {
-    prismMode: 'road-network-stp',
+    prismMode: 'classic',
     speedMode: 'walking',
     customSpeed: 5,
     durationMinutes: 45,
@@ -69,13 +66,10 @@ const initialState: PrismExplorerState = {
     timeBreaks: 'auto',
     roadNetworkDatasetId: '',
     h3Resolution: 9,
-    minActivityMinutes: 5,
+    minActivityMinutes: 0,
     speedAdjustment: 'off',
     speedFactor: 0.7,
     totalBudgetMinutes: 30,
-    maxOrigins: 30,
-    clusterRadiusMeters: 50,
-    maxSegmentsPerOrigin: 300,
   },
   ownedDatasetIds: [],
   ownedLayerIds: [],
@@ -93,12 +87,12 @@ const prismExplorerSlice = createSlice({
 
     setAnchorA(state, action: PayloadAction<SelectedAnchor>) {
       state.anchorA = action.payload;
-      state.mode = 'selectingB';
+      state.mode = state.anchorB ? 'ready' : 'selectingB';
     },
 
     setAnchorB(state, action: PayloadAction<SelectedAnchor>) {
       state.anchorB = action.payload;
-      state.mode = 'ready';
+      state.mode = state.anchorA ? 'ready' : 'selectingA';
     },
 
     swapAnchors(state) {
@@ -107,9 +101,10 @@ const prismExplorerSlice = createSlice({
       state.anchorB = tmp;
     },
 
-    clearAnchorB(state) {
-      state.anchorB = null;
-      state.mode = 'selectingB';
+    clearExplorerAnchor(state, action: PayloadAction<PrismAnchorSlot>) {
+      if (action.payload === 'A') state.anchorA = null;
+      else state.anchorB = null;
+      state.mode = state.anchorA ? 'selectingB' : 'selectingA';
     },
 
     pickNewAnchors(state) {
@@ -122,7 +117,12 @@ const prismExplorerSlice = createSlice({
       Object.assign(state.params, action.payload);
     },
 
+    updatePrismView(state, action: PayloadAction<Partial<PrismView>>) {
+      Object.assign(state.view, action.payload);
+    },
+
     setComputing(state) {
+      state.view = initialState.view;
       state.mode = 'computing';
     },
 
@@ -146,13 +146,21 @@ export const {
   setAnchorA,
   setAnchorB,
   swapAnchors,
-  clearAnchorB,
+  clearExplorerAnchor,
   pickNewAnchors,
   updateParams,
+  updatePrismView,
   setComputing,
   setReady,
   setOwnedIds,
   closeExplorer,
 } = prismExplorerSlice.actions;
 
+export const DEFAULT_PRISM_PARAMS = initialState.params;
 export default prismExplorerSlice.reducer;
+
+/** Reassemble the normalized collection without duplicating its coordinates in Redux. */
+export const selectPrismResult = createSelector(
+  [(state: RootState) => state.map.datasets[state.prismExplorer.ownedDatasetIds[0]]],
+  ds => ds?.prism ? { ...ds.prism, data: ds.data } : undefined,
+);

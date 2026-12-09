@@ -8,9 +8,9 @@ from __future__ import annotations
 import pytest
 from shapely.geometry import LineString
 
+from app.tools.space_time_prism import network_prism
 from app.tools.space_time_prism.network_prism import (
     _anchor_ellipse_bbox,
-    _corridor_bbox_to_area,
     execute_network_anchor_prism,
 )
 from app.tools.space_time_prism.ppa_engine import make_mode_profile
@@ -103,25 +103,6 @@ class TestEllipseExtent:
         near = _anchor_ellipse_bbox(*self._anchors(30.0), prof, 3300.0)
         far = _anchor_ellipse_bbox(*self._anchors(55.0), prof, 3300.0)
         assert extent_area_km2(far) <= extent_area_km2(near) * 1.2
-
-    def test_corridor_clamp_hits_cap_and_contains_anchors(self):
-        a, b = self._anchors(40.0)
-        bbox = _corridor_bbox_to_area(a, b, 50_000.0)
-        assert extent_area_km2(bbox) == pytest.approx(50_000.0, rel=1e-3)
-        west, south, east, north = bbox
-        for pt in (a, b):
-            assert west <= pt["lng"] <= east
-            assert south <= pt["lat"] <= north
-
-    def test_corridor_clamp_keeps_anchors_even_when_span_exceeds_cap(self):
-        # Anchors farther apart than the cap → margin clamps to 0 but both
-        # anchors still sit inside the returned box.
-        a = {"lng": -90.0, "lat": 30.0}
-        b = {"lng": -70.0, "lat": 45.0}
-        west, south, east, north = _corridor_bbox_to_area(a, b, 5_000.0)
-        assert west <= -90.0 and east >= -70.0
-        assert south <= 30.0 and north >= 45.0
-
 
 # ────────────────────────────────────────────────────────────────────────
 # End-to-end on a synthetic straight road
@@ -227,16 +208,33 @@ class TestEndToEnd:
         with pytest.raises(ValueError, match="too large"):
             _run(maxGraphEdges=1)
 
-    def test_huge_extent_fails_fast_without_download(self):
-        # 5.5 h driving budget over tiny spatial separation → reachability extent
-        # is ~100× the cap, so it must reject before any Overpass call.
-        with pytest.raises(ValueError, match="too large to fetch"):
+    def test_time_budget_accepts_exact_limit(self):
+        assert not _run(totalBudgetMinutes=120)[0].empty
+
+    @pytest.mark.parametrize(("end_ms", "override_minutes"), [(7_200_001, 50), (3_000_000, 121)])
+    def test_time_limit_rejects_long_anchor_window_or_budget(self, end_ms, override_minutes):
+        with pytest.raises(ValueError, match="120-minute limit"):
             execute_network_anchor_prism(
-                {"lng": 0.0, "lat": 0.0, "alt": 0.0, "timestamp": 0, "label": "A"},
-                {"lng": 0.02, "lat": 0.0, "alt": 0.0, "timestamp": 20_000_000, "label": "B"},
-                {"speedMode": "driving", "minActivityMinutes": 5, "autoDownloadOSM": True},
+                _ANCHOR_A, {**_ANCHOR_B, "timestamp": end_ms},
+                _opts(totalBudgetMinutes=override_minutes),
                 z_start=0.0, z_end=1000.0, total_height=1000.0,
             )
+
+    def test_supplied_road_extent_limit_rejects_before_building_graph(self, monkeypatch):
+        def unexpected_graph(*args, **kwargs):
+            pytest.fail("oversized road network reached graph construction")
+
+        monkeypatch.setattr(network_prism, "get_or_build_graph", unexpected_graph)
+        road = {
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature",
+                "geometry": {"type": "LineString", "coordinates": [[0, 0], [1, 1]]},
+                "properties": {"highway": "residential"},
+            }],
+        }
+        with pytest.raises(ValueError, match="road network extent.*1,500"):
+            _run(roadNetworkData=road)
 
     def test_no_road_network_raises(self):
         with pytest.raises(ValueError, match="No road network"):

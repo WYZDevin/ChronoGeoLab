@@ -16,6 +16,12 @@ interface FeatureCollection {
     features: GeoJSONFeature[];
 }
 
+interface TrajectoryTimeProperties {
+    _timestamp?: number;
+    _original_timestamp_ms?: number;
+    _elapsed_ms?: number;
+}
+
 // Simplified tool workflow state using SimpleTool
 export interface ToolWorkflowState {
     selectedTool: SimpleTool | null;
@@ -37,4 +43,4 @@ export const fileFormSchema = z.object({
 
 interface FileFormValues extends z.infer<typeof fileFormSchema> {}
 
-export type { GeoJSONFeature, FeatureCollection, FileFormValues };
+export type { GeoJSONFeature, FeatureCollection, FileFormValues, TrajectoryTimeProperties };

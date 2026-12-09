@@ -44,7 +44,10 @@ button is hidden). Turn pin mode off to use the prism again.
 
 ## Time player
 
-When a result contains temporal data (3D Trajectory, STKDE, prisms), a player
+Classic, Network-based and Network + Hull have a player in **Prism Explorer**.
+Choose **Display → Single slice** to scrub or play the sampled times.
+
+When a result contains temporal data (3D Trajectory, STKDE, Original prisms), a player
 appears at the bottom of the map:
 
 - **Play / Pause** — animate through time.
@@ -54,6 +57,20 @@ appears at the bottom of the map:
 - **Loop** — repeat the animation.
 
 The Space-Time Cube is a static 3D view, so it has no time player.
+
+### Trajectory time window
+
+Open **Time window** in the player after running **3D Trajectory**. Enter a
+start and end, then choose **Apply window**. Use calendar date and time in
+UTC for ordinary trajectories. With **Align Users by First Day (UTC)**, use
+the aligned day number and UTC time of day. If several trajectory results
+are on the map, select the result to filter.
+
+The player scrubs and plays within the selected interval. The 3D path and
+ground projection are clipped at both boundaries. A stay marker is visible
+when its interval overlaps the window, and its tooltip gives the full stay
+times. **Reset** shows the whole selected window. **Clear window** restores
+the full timeline.
 
 ## Legend
 
@@ -83,7 +100,10 @@ what is drawn on the map:
   as top-level members for provenance (readers that don't know them ignore
   them).
 
-Multi-output analyses (e.g. the prism's roads / dwell surface / anchors)
+**Export prism GeoJSON** in Prism Explorer combines the Classic, Network-based
+or Network + Hull result with its settings and time windows. The visual hull
+is excluded. Other multi-output analyses
+(including the Original prism's roads, dwell surface and anchors)
 export **one file per output**, since each output has its own geometry type
 and attribute schema — mixed collections do not convert cleanly to feature
 classes or GeoDataFrames.

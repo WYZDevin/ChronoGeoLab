@@ -24,7 +24,7 @@ async function getStore(page: Page) {
 }
 
 /** Inject GeoJSON data into the Redux store as a data source. */
-async function injectTrajectoryData(page: Page) {
+async function injectTrajectoryData(page: Page, trajectory = sampleGeoJSON) {
   await page.evaluate((geojson) => {
     const store = (window as any).__REDUX_STORE__;
     if (!store) throw new Error('Redux store not exposed on window');
@@ -38,14 +38,19 @@ async function injectTrajectoryData(page: Page) {
         featureCount: geojson.features.length,
       },
     });
-  }, sampleGeoJSON);
+  }, trajectory);
 }
 
 /** Select Time Geography tool, pick data source, set field mapping, and run analysis. */
-async function runTimeGeographyAnalysis(page: Page) {
-  await page.evaluate(() => {
+async function runTimeGeographyAnalysis(
+  page: Page,
+  options: Record<string, unknown> = {},
+  mode: 'frontend' | 'backend' = 'frontend',
+) {
+  await page.evaluate(({ toolOptions, executionMode }) => {
     const store = (window as any).__REDUX_STORE__;
     store.dispatch({ type: 'workflow/selectTool', payload: 'time-geography' });
+    store.dispatch({ type: 'workflow/setExecutionMode', payload: executionMode });
     store.dispatch({
       type: 'workflow/setSelectedDataSource',
       payload: {
@@ -59,10 +64,10 @@ async function runTimeGeographyAnalysis(page: Page) {
     });
     store.dispatch({
       type: 'workflow/setToolOptions',
-      payload: { showAxes: true, timeBreaks: 'auto' },
+      payload: { showAxes: true, timeBreaks: 'auto', ...toolOptions },
     });
     store.dispatch({ type: 'workflow/proceedToVisualization' });
-  });
+  }, { toolOptions: options, executionMode: mode });
 }
 
 /** Wait for the animation control bar to appear at the bottom of the map. */
@@ -95,6 +100,144 @@ test.describe('Tool Selection Workflow', () => {
 
     // Should navigate to options step — look for "Run Analysis" button
     await expect(page.getByText('Run Analysis')).toBeVisible({ timeout: 10_000 });
+  });
+
+  test('detects GPS departures and optionally retains the final stay', async ({ page }) => {
+    const ready = page.waitForResponse(r => r.url().endsWith('/api/v1/tools') && r.ok());
+    await page.goto('/');
+    await ready;
+    await injectTrajectoryData(page, {
+      type: 'FeatureCollection',
+      features: [0, 2, 5, 11].map((minute, i) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [i < 2 ? -122.42 : -122.4192, 37.78] },
+        properties: { timestamp: new Date(Date.UTC(2025, 0, 15, 10, minute)).toISOString() },
+      })),
+    });
+    await page.getByText('3D Trajectory', { exact: true }).click();
+    await page.getByText('No data source selected', { exact: true }).click();
+    await page.getByRole('dialog').getByText('Test Trajectory', { exact: true }).click();
+    const option = (label: string) => page.locator('div.p-3').filter({
+      has: page.getByText(label, { exact: true }),
+    });
+    await option('Visualize Stay Points').getByRole('checkbox').check();
+    const distance = option('Departure Distance (meters)').getByRole('spinbutton');
+    const includeLast = option('Include Last Stay').getByRole('checkbox');
+    await expect(distance).toHaveValue('100');
+    await expect(includeLast).not.toBeChecked();
+    await distance.fill('50');
+    await includeLast.check();
+    const result = page.waitForResponse(r => r.url().endsWith('/api/v1/tools/time-geography/execute'));
+    await page.getByRole('button', { name: 'Run Analysis' }).click();
+    const response = await result;
+    expect(response.request().postDataJSON().options).toMatchObject({
+      stayDistanceThreshold: 50, includeLastStay: true, timeWindow: 900_000,
+    });
+    const { outputs } = await response.json();
+    expect(outputs[1].features.map((f: { properties: Record<string, unknown> }) =>
+      [f.properties._stay_duration, f.properties._stay_point_count])).toEqual([[300, 2], [360, 2]]);
+    await expect(page.getByText('Stay Points', { exact: true })).toBeVisible();
+  });
+
+  test('separates stays across users and GPS gaps', async ({ page }) => {
+    const trajectory = {
+      type: 'FeatureCollection',
+      features: [
+        ['alice', '10:00'], ['alice', '10:05'],
+        ['alice', '10:20'], ['alice', '10:25'],
+        ['bob', '10:25'], ['bob', '10:30'],
+        ['bob', '10:45'], ['bob', '10:49'],
+      ].map(([user, time]) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [-122.42, 37.78] },
+        properties: {
+          user,
+          location: 'home',
+          timestamp: `2025-01-${user === 'alice' ? '15' : '25'}T${time}:00Z`,
+        },
+      })),
+    };
+    const tools = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/v1/tools' && response.ok(),
+    );
+    await page.goto('/');
+    await tools;
+    await page.evaluate(data => {
+      const store = (window as Window & {
+        __REDUX_STORE__?: { dispatch: (action: { type: string; payload: unknown }) => void };
+      }).__REDUX_STORE__;
+      if (!store) throw new Error('Redux store not exposed on window');
+      store.dispatch({
+        type: 'data/addDataSource',
+        payload: {
+          id: 'stay-regression',
+          name: 'Stay Regression',
+          data,
+          createdAt: new Date().toISOString(),
+          featureCount: data.features.length,
+        },
+      });
+    }, trajectory);
+
+    await page.getByText('3D Trajectory', { exact: true }).click();
+    await page.getByText('No data source selected', { exact: true }).click();
+    await page.getByRole('dialog').getByText('Stay Regression', { exact: true }).click();
+    await page.locator('div.p-3').filter({ has: page.getByText('User ID Column', { exact: true }) })
+      .locator('select').selectOption('user');
+    await page.locator('div.p-3').filter({ has: page.getByText('Align Users by First Day (UTC)', { exact: true }) })
+      .getByRole('checkbox').check();
+    await page.locator('div.p-3').filter({ has: page.getByText('Show 2D Ground Path', { exact: true }) })
+      .getByRole('checkbox').check();
+    await page.locator('div.p-3').filter({ has: page.getByText('Visualize Stay Points', { exact: true }) })
+      .getByRole('checkbox').check();
+    await page.locator('div.p-3').filter({ has: page.getByText('Stay Location Field', { exact: true }) })
+      .locator('select').selectOption('location');
+    await expect(page.getByText('Departure Distance (meters)', { exact: true })).toBeHidden();
+    await expect(page.getByText('Include Last Stay', { exact: true })).toBeHidden();
+    await page.locator('div.p-3').filter({
+      has: page.getByText('Maximum Gap Between GPS Points (hours)', { exact: true }),
+    }).getByRole('spinbutton').fill('0.1');
+
+    const result = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/v1/tools/time-geography/execute',
+    );
+    await page.getByRole('button', { name: 'Run Analysis' }).click();
+    const response = await result;
+    expect(response.request().postDataJSON().options).toMatchObject({
+      timeWindow: 360_000,
+      minStayMinutes: 5,
+    });
+    expect(response.ok()).toBe(true);
+    const { outputs } = await response.json();
+    expect(outputs[2].features.map((feature: { properties: Record<string, unknown> }) => [
+      feature.properties._user_id,
+      feature.properties._stay_duration,
+    ])).toEqual([['alice', 300], ['alice', 300], ['bob', 300]]);
+    expect(outputs[0].features[4].properties).toMatchObject({
+      _original_timestamp_ms: Date.parse('2025-01-25T10:25:00Z'),
+      _timestamp: Date.parse('2025-01-15T10:25:00Z'),
+    });
+    await expect(page.getByText('Analysis completed successfully')).toBeVisible();
+    await expect(page.getByText('Stay Points', { exact: true })).toBeVisible();
+    await expect(page.getByText('Day 1, 00:00:00 UTC', { exact: true })).toBeVisible();
+    const alice = page.getByRole('button', { name: 'Show trajectory for alice' });
+    const bob = page.getByRole('button', { name: 'Show trajectory for bob' });
+    await alice.click();
+    await expect(alice).toHaveAttribute('aria-pressed', 'false');
+    await expect(bob).toHaveAttribute('aria-pressed', 'true');
+    await alice.click();
+    await expect(alice).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByText('Time window', { exact: true }).click();
+    await page.getByLabel('Start day', { exact: true }).fill('1');
+    await page.getByLabel('Start time (UTC)', { exact: true }).fill('10:22');
+    await page.getByLabel('End time (UTC)', { exact: true }).fill('10:26');
+    await page.getByRole('button', { name: 'Apply window' }).click();
+    await expect(page.getByText('Time window active', { exact: true })).toBeVisible();
+    await expect(page.getByText('Day 1, 10:22:00 UTC', { exact: true })).toBeVisible();
+    await expect(page.getByText('Day 1, 10:26:00 UTC', { exact: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Clear window' }).click();
+    await expect(page.getByText('Day 1, 00:00:00 UTC', { exact: true })).toBeVisible();
   });
 });
 
@@ -220,6 +363,39 @@ test.describe('Animation Controls', () => {
     // progress is 0. Wait for any slice label to appear.
     const sliceLabel = page.locator('text=/Slice \\d+ of \\d+/');
     await expect(sliceLabel).toBeVisible({ timeout: 3_000 });
+  });
+
+  test('applies and clears a calendar time window across midnight', async ({ page }) => {
+    const features = ['2025-01-15T23:50:00Z', '2025-01-16T00:00:00Z', '2025-01-16T00:10:00Z']
+      .map((timestamp, index) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [-122.42 + index * 0.0001, 37.78] },
+        properties: { timestamp },
+      }));
+    await injectTrajectoryData(page, { type: 'FeatureCollection', features });
+    const response = page.waitForResponse(result =>
+      new URL(result.url()).pathname === '/api/v1/tools/time-geography/execute',
+    );
+    await runTimeGeographyAnalysis(page, {
+      show2D: true, visualizeStay: true, timeWindow: 0.25, minStayMinutes: 5, includeLastStay: true,
+    }, 'backend');
+    expect((await response).ok()).toBe(true);
+    await waitForAnimationBar(page);
+    await expect(page.getByText('Stay Points', { exact: true })).toBeVisible();
+    await page.getByText('Time window', { exact: true }).click();
+    await page.getByLabel('Start time (UTC)', { exact: true }).fill('2025-01-15T23:55');
+    await page.getByLabel('End time (UTC)', { exact: true }).fill('2025-01-15T23:54');
+    await page.getByRole('button', { name: 'Apply window' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Enter a start time before the end time.');
+    await page.getByLabel('End time (UTC)', { exact: true }).fill('2025-01-16T00:05');
+    await page.getByRole('button', { name: 'Apply window' }).click();
+    await expect(page.getByText('2025-01-15 23:55:00.000 UTC', { exact: true })).toBeVisible();
+    const slider = page.locator('input[type="range"]');
+    await slider.fill('0.5');
+    await expect(page.getByText('2025-01-16 00:00:00.000 UTC', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Clear window' }).click();
+    await expect(page.getByLabel('Start time (UTC)', { exact: true })).toHaveValue('2025-01-15T23:50');
+    await expect(slider).toHaveValue('1');
   });
 
   test('speed selector highlights active speed', async ({ page }) => {

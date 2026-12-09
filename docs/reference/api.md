@@ -1,7 +1,8 @@
 # Backend API
 
-The optional Flask backend exposes a small REST API. All endpoints are prefixed
-with `/api/v1` and default to `http://localhost:8000`.
+The Flask analysis backend exposes a small REST API. It is required by every
+analysis tool in the current release. All endpoints are prefixed with `/api/v1`
+and default to `http://localhost:8000`.
 
 ## Endpoints
 
@@ -10,11 +11,13 @@ with `/api/v1` and default to `http://localhost:8000`.
 | `GET` | `/api/v1/health` | Health check. The frontend polls this to enable backend mode. |
 | `GET` | `/api/v1/tools` | List registered tools with their execution policy. |
 | `POST` | `/api/v1/tools/{toolId}/execute` | Run a tool and return GeoJSON outputs. |
+| `GET` | `/api/v1/assistant/capabilities` | Read the optional model configuration and destination ID. |
+| `POST` | `/api/v1/assistant/plan` | Propose trajectory settings for review. |
 
 ### `GET /api/v1/health`
 
 ```json
-{ "status": "healthy", "version": "1.0.0" }
+{ "status": "healthy", "version": "1.0.1" }
 ```
 
 ### `GET /api/v1/tools`
@@ -80,7 +83,148 @@ with `/api/v1` and default to `http://localhost:8000`.
 `outputs` is an **array** of `FeatureCollection`s — many tools return more than
 one layer (e.g. the Space-Time Cube returns cubes *and* an exposure trajectory).
 
-## Error responses
+For `time-geography` stay detection, set `visualizeStay` to `true`.
+`timeWindow` is the maximum allowed interval between consecutive fixes, in
+milliseconds (default `900000`). `minStayMinutes` is the minimum duration of a
+stay, in minutes (default `5`). Each retained episode produces one stay point.
+Its `_stay_start_ms` and `_stay_end_ms` use original Unix milliseconds, while
+`_timestamp` is the midpoint on the display timeline.
+
+An empty `stayField` selects the [Trackintel sliding window](/tools/trajectory-3d-algorithm#gps-sliding-window).
+The first fix at least `stayDistanceThreshold` meters (default `100`) from the
+window origin sets `_stay_end_ms`. The center and `_stay_point_count` exclude
+this departure fix. Duplicate GPS observations are ignored for detection and
+reported in `runMeta.warnings`. A gap above `timeWindow` discards the pending
+window. Set `includeLastStay` to `true` (default `false`) to retain a qualifying
+final window per user through the last fix. With a valid label column, stays
+end at the last consecutive matching fix and both GPS options are ignored.
+
+For trajectory points and stay markers, `_original_timestamp_ms` records the
+original Unix time or original interval midpoint. `_timestamp` continues to
+drive the display timeline. When `alignUserTime` aligns multiple users,
+`_elapsed_ms` is measured from midnight UTC on each user's first recorded day.
+
+An explicit anchor pair for `space-time-prism` is limited to 120 minutes. In
+`gps-road-network` mode, any `totalBudgetMinutes` override has the same maximum.
+The backend returns HTTP `400` with empty `outputs` if the time or road extent
+exceeds its limit. The road extent limit uses the travel mode or a positive,
+finite `maxAnalysisAreaKm2` override. Interactive requests that infer several
+anchor pairs from a trajectory skip each overlong window and report the count
+in `runMeta.warnings`.
+
+### Space-Time Prism models
+
+For `POST /api/v1/tools/space-time-prism/execute`, set `options.prismMode`
+to `classic`, `network-based` or `network-hull`. All three require `_anchorA` and `_anchorB` with
+`lng`, `lat` and `timestamp` (numeric epoch milliseconds or an ISO date-time).
+Optional `alt` is the trajectory's display height. The earlier point becomes A.
+The Explorer opens on Classic. `gps-road-network` still selects Original,
+and omitting `prismMode` keeps the prior API behavior.
+
+```json
+{
+  "data": { "type": "FeatureCollection", "features": [] },
+  "options": {
+    "prismMode": "classic",
+    "_anchorA": { "lng": -79.3801, "lat": 43.6521, "timestamp": 1700000000000 },
+    "_anchorB": { "lng": -79.3784, "lat": 43.652, "timestamp": 1700000480000 },
+    "speedMode": "walking", "minActivityMinutes": 0, "timeSlices": 15
+  }
+}
+```
+
+All three use `speedMode` (walking, cycling, transit, driving, custom), `customSpeed`
+(1–120 km/h), `minActivityMinutes` (default 0) and `timeSlices` (2–30, default
+15). Invalid or infeasible pairs return HTTP 400. Both network modes accept
+`roadNetworkData` as WGS84 GeoJSON lines or download OSM roads. Supported
+properties include `highway`, `oneway`, `oneway:foot`, `oneway:bicycle`,
+`junction`, `access`, `vehicle`, `motor_vehicle`, `bus`, `bicycle`, `foot`,
+`maxspeed`, `maxspeed:forward` and `maxspeed:backward`. Use `speedAdjustment`
+(off, auto or manual) and `speedFactor` for profile speeds. Auto can use timed
+Point features in `data` with `attributes.time` naming the timestamp field.
+
+Each output is a GeoJSON FeatureCollection, identified by `_dataset_type`.
+
+| Model | Output | Properties and geometry |
+|---|---|---|
+| Classic | `classic-ppa` | Polygon, LineString or Point with analytic `area_m2` and one `[earliest, latest]` pair in `windows_sec` per boundary coordinate, including the closing vertex. |
+| Classic | `classic-slices` | Horizontal cuts with `_slice`, `elapsed_sec` and `_timestamp`, including both anchor points. |
+| Classic | `classic-cones` | Reference base rings tagged with `direction` equal to `forward` or `backward`. |
+| Network-based, Network + Hull | `network-pna` | Batches of two-coordinate MultiLineString members with parallel `windows_sec` entries `[earliest0, latest0, earliest1, latest1, edge_id]`. Only Network-based uses negative IDs −1 and −2 for A and B access. A stationary solution can be a Point with `[[0,T]]`. |
+| All three | `prism-anchors` | Two timed Points with `anchor_role`, `anchor_label`, `z`, `_timestamp`, `prism_model`, `total_budget_sec`, `shortest_path_sec`, `min_activity_sec`, `max_activity_sec`, `time_slices` and `speed_mode`. Classic adds `speed_kmh`. Both network modes add `speed_factor`, `network_length_m`, `snap_a_m`, `snap_b_m` and `access_sec`. |
+
+With `network-hull`, anchor geometries are snapped to the roads. Each anchor
+retains its original coordinates in `input_lng` and `input_lat`. The snap
+distances are reported in metres and `access_sec` is zero. The viewer builds
+the 3D shell locally and excludes it from the GeoJSON export.
+
+All time windows use seconds from A. The Explorer derives network cuts from
+these intervals. Its GeoJSON export expands them into individual lines with
+endpoint arrival, departure and dwell seconds, adds `network-slices` for each
+sample time and omits reference cones. One time can include both lines
+and isolated points. Exported anchors have 2D coordinates with time and
+display height in their attributes. The collection also carries `settings`, `summary` and
+`warnings`. See the [algorithm](/tools/space-time-prism-algorithm).
+
+### `GET /api/v1/assistant/capabilities`
+
+Without a query this endpoint describes the server-managed connection. Use `provider=openrouter` to discover support for a personal key. Each mode returns `{"version":1,"enabled":false}` if model planning is unavailable. When enabled the response adds `provider` (host), `model`, `requiresToken`, `availableTools` and `target` for the configured destination. Add `tools=multi` to advertise `time-geography`, `stkde` and `space-time-cube`. Existing clients receive only `time-geography`. This request does not check upstream connectivity. See [AI Assistant setup](../guide/assistant.md).
+
+For personal key discovery, a disabled response can include `reason`. The value `disabled` means the server has turned off model access. The value `access_token_required` means the request came from outside loopback and the server has no assistant access token configured.
+
+### `POST /api/v1/assistant/plan`
+
+Send JSON with `X-Assistant-Target` set to the reviewed capabilities target and, when required, `Authorization: Bearer <assistant access token>`. The token is separate from the model service key. The endpoint proposes a plan and never runs a GIS tool. Assistant routes check browser origins separately from general CORS.
+
+For a personal OpenRouter request, set `X-Assistant-Target: openrouter:<provider/model>` to the approved model ID and `X-OpenRouter-Key` to the personal key. Use the same JSON body and optional assistant access token as in server mode. The GIS backend validates the key format and model ID, then forwards the key as a bearer credential only to `https://openrouter.ai/api/v1/chat/completions`. Never put a credential in the URL or request body. The server rejects personal keys paired with a managed target and never substitutes server credentials for a missing personal key. Managed targets remain opaque, binding the configured provider and model.
+
+```json
+{
+  "version": 1,
+  "requestId": "ask-1",
+  "question": "Draw trajectories with stays of at least 10 minutes",
+  "availableTools": ["time-geography"],
+  "datasets": [{
+    "ref": "d1",
+    "fields": [
+      {"ref":"f1","kind":"datetime","role":"time"},
+      {"ref":"f2","kind":"category","role":"trajectory_id"}
+    ]
+  }],
+  "previous": null
+}
+```
+
+Send one dataset and 1–128 unique field aliases (`f1` through `f999`). Field roles are `time`, `trajectory_id`, `stay_label` or `other`. Kinds are `datetime`, `number`, `category` or `unknown`. The optional `previous` field holds the last confirmed action in this same context. Unknown properties and raw data are rejected. Question length is 1–2,000 characters. The body limit is 64 KiB.
+
+```json
+{
+  "version": 1,
+  "requestId": "ask-1",
+  "kind": "plan",
+  "action": {
+    "name": "run_tool",
+    "toolId": "time-geography",
+    "datasetRef": "d1",
+    "attributes": {"time":"f1"},
+    "options": {
+      "showAxes": true, "show2D": false, "timeBreaks": "auto",
+      "userIdField": "f2", "alignUserTime": false,
+      "visualizeStay": true, "stayField": "",
+      "stayDistanceThreshold": 100, "includeLastStay": false,
+      "timeWindow": 0.25, "minStayMinutes": 10
+    }
+  }
+}
+```
+
+A blank `attributes.time` requires local field selection before execution. Optional grouping and stay label fields may be blank. In the plan, `timeWindow` is in **hours** and `minStayMinutes` is in **minutes**. The browser resolves aliases and converts the gap to **milliseconds** only when submitting a separately confirmed GIS request. `clarify` and `unsupported` responses replace `action` with a plain-text `message`. All success responses echo `version` and `requestId`.
+
+The planning request lists which advertised tools the client can run in `availableTools`. The model selects one of those tools. Grid plans (`stkde` and `space-time-cube`) use `cellSizeMeters` (0 for automatic), `timeSlices` (1–240), `timeSliceMethod` (`equal_interval`, `equal_count` or `fixed_duration`), `sliceDurationHours`, and `groundProjection` alongside the common grouping and display settings. The browser maps `timeSlices` to `nTimeSlices` for STKDE execution. It submits uploaded rows only to the separate GIS execution endpoint.
+
+Assistant errors contain `code`, `message`, `retryable` and `requestId` (empty before validation). Status codes are 403 for origin, access or destination mismatch, 413 for missing or excessive content length, 422 for invalid input, 429 for request limits, 502 for upstream failures or invalid tool calls, 503 when disabled and 504 on timeout. OpenRouter failures use `openrouter_error` with sanitized messages. They can also return 400 for unsupported parameters, 401 for a rejected key, 402 for insufficient credit, 403 for a provider policy restriction and 404 for a missing compatible endpoint. Responses use `Cache-Control: no-store`.
+
+## Tool execution errors
 
 Failures return HTTP `400`/`404` with a consistent shape:
 

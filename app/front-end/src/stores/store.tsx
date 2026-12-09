@@ -28,7 +28,7 @@ const store = configureStore({
       // GeoJSON datasets stored in the map slice contain large coordinate arrays
       // that are expensive to deep-check and are always plain serializable data.
       serializableCheck: {
-        ignoredActions: ['map/addDatasets', 'map/setLayers', 'map/addLayers'],
+        ignoredActions: ['map/replaceMapGroup', 'map/addDatasets', 'map/setLayers', 'map/addLayers'],
         ignoredPaths: ['map.datasets'],
       },
       immutableCheck: {

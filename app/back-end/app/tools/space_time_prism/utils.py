@@ -17,6 +17,17 @@ SPEED_PRESETS = {
     "transit": 30,
     "driving": 60,
 }
+MAX_PRISM_DURATION_SECONDS = 120 * 60
+
+
+def _validate_prism_duration(duration_seconds: float) -> None:
+    if not math.isfinite(duration_seconds):
+        raise ValueError("The prism time budget must be finite.")
+    if duration_seconds > MAX_PRISM_DURATION_SECONDS:
+        raise ValueError(
+            f"The prism time window exceeds the {MAX_PRISM_DURATION_SECONDS // 60}-minute limit. "
+            "Choose anchors closer in time."
+        )
 
 
 @dataclass(frozen=True)

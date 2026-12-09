@@ -10,8 +10,8 @@ area (PPA) and the 3-D time-sliced prism on the road network:
 The computation is two bounded Dijkstra searches over a shared road graph — one
 forward from A, one backward from B — followed by a per-edge intersection of the
 two cones (see ``ppa_engine/two_anchor.py``). This replaces the old per-GPS-point
-``gps_road_network`` model, where the two anchors only bounded a sampling window
-and each GPS point produced its own single-cone round-trip PPA.
+model, where the two anchors only bounded a sampling window and each GPS point
+produced its own single-cone round-trip PPA.
 
 Outputs:
     [0] ppa-road-network   — reachable road segments stacked per time slice,
@@ -30,21 +30,17 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from time import perf_counter
 from typing import Any
 
 import geopandas as gpd
 import numpy as np
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 
 from ...constants import PROCESSED_HEIGHT_FIELD
 from .dwell_surface import dwell_surface_gdf
 from .road_network import _auto_utm_crs, _parse_timestamps
-from .gps_road_network import (
-    _anchors_gdf,
-    _empty_gdf,
-    _load_road_network_gdf,
-)
 from .ppa_engine import (
     bounded_dijkstra,
     extent_area_km2,
@@ -60,12 +56,9 @@ from .ppa_engine.two_anchor import (
     shortest_path_sec,
 )
 from .timing import log_phase
+from .utils import _validate_prism_duration
 
 logger = logging.getLogger(__name__)
-
-# Above this multiple of the per-mode download cap the prism is too large to be
-# represented by a cap-sized corridor — fail fast with guidance instead.
-_CLAMP_FACTOR = 4.0
 
 # Highway tags treated as "minor" and dropped from the rendered result (the
 # reachability search still uses the full graph, so this only declutters what is
@@ -113,7 +106,7 @@ def execute_network_anchor_prism(
         timeSlices                number of 3-D slices (default 12)
         roadNetworkData / Path    explicit road network (else OSM auto-download)
         autoDownloadOSM           default True
-        maxAnalysisAreaKm2        raise the OSM extent cap
+        maxAnalysisAreaKm2        override the road extent cap
         dropMinorRoads            drop residential/service/… from the result
                                   (default True; mode-aware, best-effort)
         maxRenderSegments         max drawn segments before subsampling (default 200k)
@@ -122,12 +115,14 @@ def execute_network_anchor_prism(
     dt_ms = t2 - t1
     if dt_ms <= 0:
         raise ValueError("Anchor A must be earlier in time than Anchor B")
+    _validate_prism_duration(dt_ms / 1000.0)
 
     # ── Time budget T and activity floor A_min ──────────────────────────────
     budget_override = options.get("totalBudgetMinutes")
-    total_budget_sec = (
-        float(budget_override) * 60.0 if budget_override is not None else dt_ms / 1000.0
-    )
+    total_budget_sec = dt_ms / 1000.0
+    if budget_override is not None:
+        total_budget_sec = float(budget_override) * 60.0
+        _validate_prism_duration(total_budget_sec)
     min_activity_sec = max(0.0, float(options.get("minActivityMinutes", 5)) * 60.0)
     if total_budget_sec <= min_activity_sec:
         raise ValueError(
@@ -147,21 +142,22 @@ def execute_network_anchor_prism(
     _t = perf_counter()
     lons = np.array([p1["lng"], p2["lng"]], dtype=np.float64)
     lats = np.array([p1["lat"], p2["lat"]], dtype=np.float64)
+    raw_cap = options.get("maxAnalysisAreaKm2")
+    max_area_km2 = float(raw_cap) if raw_cap is not None else None
     roads_wgs84 = _load_road_network_gdf(options)
+    has_supplied_roads = roads_wgs84 is not None
     osm_warnings: list[str] = []
     if roads_wgs84 is None and options.get("autoDownloadOSM", True):
-        raw_cap = options.get("maxAnalysisAreaKm2")
         roads_wgs84 = _try_auto_download_osm_for_anchors(
             profile, budget_k,
             anchor_a=p1, anchor_b=p2, warnings=osm_warnings,
-            max_area_km2=float(raw_cap) if raw_cap is not None else None,
+            max_area_km2=max_area_km2,
             research_area=options.get("_researchArea"),
         )
     for msg in osm_warnings:
         logger.info("network-prism-osm: %s", msg)
 
     if roads_wgs84 is None or roads_wgs84.empty:
-        # Lead with the specific reason (e.g. extent too large) when we have one.
         if osm_warnings:
             raise ValueError(" ".join(osm_warnings))
         raise ValueError(
@@ -183,6 +179,9 @@ def execute_network_anchor_prism(
                 len(roads_wgs84), len(clipped),
             )
             roads_wgs84 = clipped
+
+    if has_supplied_roads:
+        _validate_road_extent(tuple(roads_wgs84.total_bounds), profile.mode, max_area_km2)
 
     _t = log_phase(f"network-prism: resolve roads ({len(roads_wgs84)} segments)", _t)
 
@@ -399,7 +398,7 @@ def _trajectory_points(
     ]
 
 
-# Sequential blue→red dwell ramp (matches gps_road_network._DWELL_RAMP), as a
+# Sequential blue→red dwell ramp (low activity = cool, high = warm), as a
 # (5, 3) array for vectorised interpolation.
 _RAMP = np.array(
     [(44, 123, 182), (171, 217, 233), (255, 255, 191), (253, 174, 97), (215, 25, 28)],
@@ -457,28 +456,7 @@ def _try_auto_download_osm_for_anchors(
             f"({extent_area_km2(bbox):.1f} km²)."
         )
 
-    too_large, area, cap = is_extent_too_large(bbox, profile.mode, max_area_km2)
-    if too_large:
-        # When the prism is only modestly over the cap, a cap-sized corridor
-        # between the anchors still captures most of it — download that and clip.
-        # When it is *far* over the cap (a multi-hour budget for this mode), a
-        # cap-sized sliver would be a misleading fraction and slow to fetch, so
-        # fail fast with actionable guidance instead.
-        if area > _CLAMP_FACTOR * cap:
-            warnings.append(
-                f"Reachable extent {area:.0f} km² is ~{area / cap:.0f}× the "
-                f"{cap:.0f} km² auto-download cap for mode '{profile.mode}' — too "
-                f"large to fetch. Pick anchors closer in time, use a slower travel "
-                f"mode, or load a road dataset. Raise options.maxAnalysisAreaKm2 to "
-                f"force it."
-            )
-            return None
-        bbox = _corridor_bbox_to_area(anchor_a, anchor_b, cap)
-        warnings.append(
-            f"Reachable extent {area:.0f} km² exceeds the {cap:.0f} km² download "
-            f"cap for mode '{profile.mode}'; fetching only the central {cap:.0f} km² "
-            f"corridor between the anchors — the prism is clipped to it."
-        )
+    _validate_road_extent(bbox, profile.mode, max_area_km2)
     source: list[str] = []
     roads = fetch_or_cache_osm_roads(bbox, profile.mode, source_out=source)
     if roads is None or roads.empty:
@@ -495,6 +473,18 @@ def _try_auto_download_osm_for_anchors(
         f"{len(roads)} road segments {origin} for {extent_area_km2(bbox):.1f} km²."
     )
     return roads
+
+
+def _validate_road_extent(
+    bbox: tuple[float, float, float, float], mode: str, max_area_km2: float | None
+) -> None:
+    too_large, area, cap = is_extent_too_large(bbox, mode, max_area_km2)
+    if too_large:
+        raise ValueError(
+            f"The road network extent ({area:,.2f} km²) exceeds the "
+            f"{cap:,.2f} km² limit for {mode}. Choose anchors closer in time, "
+            "use a slower travel mode, or select a smaller research area."
+        )
 
 
 def _segments_intersecting(roads: gpd.GeoDataFrame, geom) -> gpd.GeoDataFrame:
@@ -538,33 +528,6 @@ def _intersect_bbox(
     if east <= west or north <= south:
         return None
     return (west, south, east, north)
-
-
-def _corridor_bbox_to_area(
-    anchor_a: dict, anchor_b: dict, target_km2: float
-) -> tuple[float, float, float, float]:
-    """Bbox covering A and B with a uniform margin sized to ``target_km2``.
-
-    Starts from the anchors' own bounding box (so both anchors are always
-    inside) and grows it by an equal kilometre margin on every side until the
-    area reaches the cap. When the anchors alone already span more than the cap
-    (very far apart) the margin clamps to zero.
-    """
-    lng_a, lat_a = float(anchor_a["lng"]), float(anchor_a["lat"])
-    lng_b, lat_b = float(anchor_b["lng"]), float(anchor_b["lat"])
-    west, east = min(lng_a, lng_b), max(lng_a, lng_b)
-    south, north = min(lat_a, lat_b), max(lat_a, lat_b)
-    cos_lat = max(0.1, abs(math.cos(math.radians((south + north) / 2.0))))
-
-    w0 = (east - west) * 111.0 * cos_lat   # A–B span width, km
-    h0 = (north - south) * 111.0           # A–B span height, km
-    # Solve (w0 + 2m)(h0 + 2m) = target for the margin m (km), m >= 0.
-    disc = (w0 - h0) ** 2 + 4.0 * target_km2
-    margin_km = max(0.0, (-(w0 + h0) + math.sqrt(disc)) / 4.0)
-
-    d_lng = margin_km / (111.0 * cos_lat)
-    d_lat = margin_km / 111.0
-    return (west - d_lng, south - d_lat, east + d_lng, north + d_lat)
 
 
 def _anchor_ellipse_bbox(
@@ -618,3 +581,62 @@ def _anchor_ellipse_bbox(
     d_lng = hx / (111_320.0 * cos_lat)
     d_lat = hy / 111_320.0
     return (mid_lng - d_lng, mid_lat - d_lat, mid_lng + d_lng, mid_lat + d_lat)
+
+
+def _load_road_network_gdf(options: dict[str, Any]) -> gpd.GeoDataFrame | None:
+    """Resolve a WGS84 road-network GeoDataFrame from inline data or a file path."""
+    rn_data = options.get("roadNetworkData")
+    rn_path = str(options.get("roadNetworkPath") or "")
+
+    roads: gpd.GeoDataFrame | None = None
+    if rn_data and isinstance(rn_data, dict):
+        roads = gpd.GeoDataFrame.from_features(
+            rn_data.get("features", []), crs="EPSG:4326",
+        )
+    elif rn_path and os.path.exists(rn_path):
+        roads = gpd.read_file(rn_path)
+
+    if roads is None or roads.empty:
+        return None
+    if roads.crs is None:
+        roads = roads.set_crs("EPSG:4326")
+    else:
+        roads = roads.to_crs("EPSG:4326")
+    roads = roads[roads.geometry.notna() & ~roads.geometry.is_empty]
+    roads = roads[roads.geometry.geom_type.isin(["LineString", "MultiLineString"])].copy()
+    return roads if not roads.empty else None
+
+
+def _empty_gdf() -> gpd.GeoDataFrame:
+    return gpd.GeoDataFrame(
+        {"geometry": [], "_dataset_type": []}, crs="EPSG:4326",
+    )
+
+
+def _anchors_gdf(
+    p1: dict, p2: dict, t1: int, t2: int, z_a: float, z_b: float,
+) -> gpd.GeoDataFrame:
+    """Anchor A and B placed at the trajectory-aligned Z heights."""
+    rows = [
+        {
+            "geometry": Point(float(p1["lng"]), float(p1["lat"]), float(z_a)),
+            "_timestamp": float(t1),
+            "_time_progress": 0.0,
+            PROCESSED_HEIGHT_FIELD: float(z_a),
+            "z": float(z_a),
+            "anchor_role": "start_anchor",
+            "anchor_label": p1.get("label", "Anchor A"),
+            "_dataset_type": "prism-anchors",
+        },
+        {
+            "geometry": Point(float(p2["lng"]), float(p2["lat"]), float(z_b)),
+            "_timestamp": float(t2),
+            "_time_progress": 1.0,
+            PROCESSED_HEIGHT_FIELD: float(z_b),
+            "z": float(z_b),
+            "anchor_role": "end_anchor",
+            "anchor_label": p2.get("label", "Anchor B"),
+            "_dataset_type": "prism-anchors",
+        },
+    ]
+    return gpd.GeoDataFrame(rows, crs="EPSG:4326")

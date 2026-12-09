@@ -40,6 +40,7 @@ describe('TimeGeographyTool', () => {
     expect(keys).toContain('showAxes');
     expect(keys).toContain('timeBreaks');
     expect(keys).toContain('timeWindow');
+    expect(keys).toContain('minStayMinutes');
     expect(keys).toContain('show2D');
   });
 
@@ -112,37 +113,47 @@ describe('TimeGeographyTool', () => {
     }
   });
 
-  it('produces stay points when visualizeStay is enabled', async () => {
-    // Create a cluster of close points at the same location
-    const base = new Date('2024-01-01T08:00:00Z').getTime();
-    const cluster: FeatureCollection = {
+  it('uses departure times, unique coordinates and only confirmed GPS stays by default', async () => {
+    const base = Date.parse('2025-01-15T10:00:00Z');
+    const data: FeatureCollection = {
       type: 'FeatureCollection',
-      features: Array.from({ length: 10 }, (_, i) => ({
-        type: 'Feature' as const,
-        geometry: {
-          type: 'Point' as const,
-          // Tiny jitter to keep them within 100m
-          coordinates: [-122.42 + i * 0.00001, 37.78 + i * 0.00001],
-        },
-        properties: {
-          timestamp: new Date(base + i * 60_000).toISOString(), // 1 min apart
-        },
+      features: [[0, 0], [1, 0], [1, 0], [3, 0.0004], [5, 0.0008], [10, 0.0008]]
+        .map(([minute, lon]) => ({
+          type: 'Feature', geometry: { type: 'Point', coordinates: [lon, 0] },
+          properties: { timestamp: base + minute * 60_000 },
+        })),
+    };
+    const options = { visualizeStay: true, stayDistanceThreshold: 50 };
+    const [path, stays] = await tool.analyze(data, options);
+    expect(path.features).toHaveLength(6);
+    expect(stays.features).toHaveLength(1);
+    expect(stays.features[0].properties).toMatchObject({
+      _dataset_type: 'stay-points', _stay_start_ms: base, _stay_end_ms: base + 300_000,
+      _timestamp: base + 150_000, _stay_duration: 300, _stay_point_count: 3,
+    });
+    expect(stays.features[0].properties?.longitude).toBeCloseTo(0.0002, 8);
+    const [, withTail] = await tool.analyze(data, { ...options, includeLastStay: true });
+    expect(withTail.features).toHaveLength(2);
+    expect(withTail.features[1].properties).toMatchObject({
+      _stay_start_ms: base + 300_000, _stay_end_ms: base + 600_000, _stay_point_count: 2,
+    });
+    expect(await tool.analyze(data, { visualizeStay: true })).toHaveLength(1);
+  });
+
+  it('discards an open GPS window at a gap and keeps qualifying label runs', async () => {
+    const data: FeatureCollection = {
+      type: 'FeatureCollection',
+      features: [0, 5, 21, 26, 30, 35].map((minute, i) => ({
+        type: 'Feature', geometry: { type: 'Point', coordinates: [-79.4, 43.66] },
+        properties: { timestamp: Date.UTC(2025, 0, 15, 10, minute), user: i < 4 ? 'a' : 'b', place: 'Home' },
       })),
     };
-
-    const results = await tool.analyze(
-      cluster,
-      { visualizeStay: true, timeWindow: 24 },
-      { time: 'timestamp' },
-    );
-
-    // Should have trajectory + stay points
-    expect(results.length).toBeGreaterThanOrEqual(1);
-    // Check if stay points were detected (depends on cluster density)
-    if (results.length > 1) {
-      const stayPoints = results[1];
-      expect(stayPoints.features[0]?.properties?._dataset_type).toBe('stay-points');
-    }
+    const options = { visualizeStay: true, userIdField: 'user' };
+    const [, gps] = await tool.analyze(data, { ...options, includeLastStay: true });
+    expect(gps.features.map(f => f.properties?._user_id)).toEqual(['a', 'b']);
+    const [, labeled] = await tool.analyze(data, { ...options, stayField: 'place' });
+    expect(labeled.features.map(f => f.properties?._user_id)).toEqual(['a', 'a', 'b']);
+    expect(labeled.features.every(f => f.properties?._stay_duration === 300)).toBe(true);
   });
 
   it('returns empty result for invalid input', async () => {

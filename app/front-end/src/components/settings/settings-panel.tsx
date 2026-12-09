@@ -3,13 +3,14 @@ import { useDispatch, useSelector } from 'react-redux';
 import { RootState } from '../../stores/store';
 import { updateSettings, resetSettings, toggleDebugMode, toggleAutoSave } from '../../stores/settings-slice';
 import { Button } from '../ui/button';
-import { X, RotateCcw } from 'lucide-react';
+import { X, RotateCcw, KeyRound } from 'lucide-react';
 
 interface SettingsPanelProps {
     onClose: () => void;
+    onOpenRouter?: () => void;
 }
 
-const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose }) => {
+const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose, onOpenRouter }) => {
     const dispatch = useDispatch();
     const settings = useSelector((state: RootState) => state.settings);
 
@@ -35,6 +36,17 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose }) => {
 
                 {/* Content */}
                 <div className="flex-1 overflow-auto p-6">
+                    <section className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-slate-50 p-4">
+                        <div>
+                            <h3 className="font-semibold text-gray-800">AI Assistant</h3>
+                            <p className="text-xs text-gray-600">
+                                {onOpenRouter ? 'Set your personal API key and model.' : 'Close Prism Explorer to configure the assistant.'}
+                            </p>
+                        </div>
+                        <Button size="sm" variant="outline" disabled={!onOpenRouter} onClick={onOpenRouter}>
+                            <KeyRound size={15} /> OpenRouter API key
+                        </Button>
+                    </section>
                     {/* Visualization Settings */}
                     <section className="mb-6">
                         <h3 className="text-lg font-semibold text-gray-700 mb-4 flex items-center">

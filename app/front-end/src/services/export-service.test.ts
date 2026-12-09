@@ -77,6 +77,8 @@ describe('toAnalysisFeatureCollection', () => {
         _stay_id: 0,
         _stay_label: 'home',
         _stay_duration: 5400,
+        _stay_start_ms: 1704103200000,
+        _stay_end_ms: 1704108600000,
         _stay_point_count: 12,
         latitude: 2,
         longitude: 1,
@@ -86,9 +88,30 @@ describe('toAnalysisFeatureCollection', () => {
       stay_id: 0,
       stay_label: 'home',
       stay_duration_sec: 5400,
+      stay_start_ms: 1704103200000,
+      stay_end_ms: 1704108600000,
       stay_point_count: 12,
       latitude: 2,
       longitude: 1,
+    });
+  });
+
+  it('exports original and aligned display timestamps separately', () => {
+    const out = toAnalysisFeatureCollection(fc([{
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [1, 2, 300] },
+      properties: {
+        _timestamp: Date.parse('2025-01-15T09:30:00Z'),
+        _original_timestamp_ms: Date.parse('2025-01-25T09:30:00Z'),
+        _elapsed_ms: 34_200_000,
+      },
+    }]));
+    expect(out.features[0].properties).toEqual({
+      timestamp_ms: Date.parse('2025-01-25T09:30:00Z'),
+      time_iso: '2025-01-25T09:30:00.000Z',
+      display_timestamp_ms: Date.parse('2025-01-15T09:30:00Z'),
+      display_time_iso: '2025-01-15T09:30:00.000Z',
+      elapsed_ms: 34_200_000,
     });
   });
 

@@ -1,11 +1,29 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { GeoJsonLayer, ScatterplotLayer, PathLayer, TextLayer, LineLayer, ColumnLayer, PolygonLayer } from '@deck.gl/layers';
+import type { Mark, PrismDrawing, PrismPart } from '@/interfaces/prism';
+import { SolidPolygonLayer, GeoJsonLayer, ScatterplotLayer, PathLayer, TextLayer, LineLayer, ColumnLayer, PolygonLayer } from '@deck.gl/layers';
 import { DataFilterExtension } from '@deck.gl/extensions';
-import type { DeckLayerDescriptor, MapDataset, AnimationMode } from '@/interfaces/map-types';
+import type { DeckLayerDescriptor, MapDataset, AnimationMode, PrismAnchorPair, TrajectorySegment, TrajectoryTimeWindow } from '@/interfaces/map-types';
 import { hexToRgb } from './color-schemes';
 import { PROCESSED_HEIGHT_FIELD, PROCESSED_TIME_FIELD } from '@/utils/constants';
+import { clipStay, clipTrajectorySegment, getTrajectoryTimeRange } from './trajectory-time-window';
 
 const HIGHLIGHT_COLOR: [number, number, number, number] = [255, 255, 0, 128];
+
+type UserFeature = { properties?: GeoJSON.GeoJsonProperties };
+const userFilterCache = new WeakMap<
+  UserFeature[], { hiddenUserIds: string[]; visible: UserFeature[] }
+>();
+
+function filterHiddenUsers<T extends UserFeature>(data: T[], hiddenUserIds?: string[]): T[] {
+  if (!hiddenUserIds?.length) return data;
+  const cached = userFilterCache.get(data);
+  if (cached?.hiddenUserIds === hiddenUserIds) return cached.visible as T[];
+
+  const hidden = new Set(hiddenUserIds);
+  const visible = data.filter(item => !hidden.has(item.properties?._user_id));
+  userFilterCache.set(data, { hiddenUserIds, visible });
+  return visible;
+}
 
 export interface AnimationParams {
   progress: number;
@@ -28,12 +46,25 @@ export function createDeckLayers(
   animationProgress = 1,
   animationMode: AnimationMode = 'progressive',
   sliceCount = 0,
+  timeWindow: TrajectoryTimeWindow | null = null,
+  prism?: PrismDrawing,
 ) {
   const anim: AnimationParams = { progress: animationProgress, mode: animationMode, sliceCount };
   const layers: any[] = [];
   for (const descriptor of descriptors) {
     if (!descriptor.isVisible) continue;
-    const layer = buildLayer(descriptor, datasets[descriptor.datasetId], anim);
+    if (descriptor.type === 'prism') {
+      if (prism) layers.push(...buildPrismLayers(descriptor, prism));
+      continue;
+    }
+    const window = timeWindow && timeWindow.groupId === descriptor.trajectoryGroupId ? timeWindow : null;
+    const layer = buildLayer(
+      descriptor,
+      datasets[descriptor.datasetId],
+      timeWindow && !window ? { ...anim, progress: 1 } : anim,
+      window,
+      window ? datasets[window.groupId] : undefined,
+    );
     if (Array.isArray(layer)) {
       layers.push(...layer.filter(Boolean));
     } else if (layer) {
@@ -41,6 +72,32 @@ export function createDeckLayers(
     }
   }
   return layers;
+}
+
+/** Drop a line to ground level for each selected anchor above the basemap. */
+export function createPrismAnchorStems(anchors: PrismAnchorPair) {
+  const stems = anchors.flatMap((anchor, index) => {
+    if (!anchor?.alt) return [];
+    return [{
+      ground: [anchor.lng, anchor.lat, 0] as [number, number, number],
+      top: [anchor.lng, anchor.lat, anchor.alt] as [number, number, number],
+      color: index === 0 ? [185, 28, 28, 190] : [29, 78, 216, 190],
+    }];
+  });
+  if (!stems.length) return [];
+
+  return [new LineLayer({
+    id: 'prism-anchor-stems',
+    data: stems,
+    getSourcePosition: stem => stem.ground,
+    getTargetPosition: stem => stem.top,
+    getColor: stem => stem.color,
+    getWidth: 2,
+    widthUnits: 'pixels',
+    pickable: false,
+    parameters: { depthCompare: 'always', depthWriteEnabled: false },
+    updateTriggers: { getSourcePosition: [], getTargetPosition: [], getColor: [] },
+  })];
 }
 
 /**
@@ -56,7 +113,13 @@ function passesTimeFilter(timeOrder: number, anim: AnimationParams): boolean {
   return Math.abs(timeOrder - anim.progress) <= halfWindow;
 }
 
-function buildLayer(desc: DeckLayerDescriptor, dataset: MapDataset | undefined, anim: AnimationParams) {
+function buildLayer(
+  desc: DeckLayerDescriptor,
+  dataset: MapDataset | undefined,
+  anim: AnimationParams,
+  window: TrajectoryTimeWindow | null,
+  trajectory: MapDataset | undefined,
+) {
   if (!dataset) return null;
 
   switch (desc.type) {
@@ -67,9 +130,9 @@ function buildLayer(desc: DeckLayerDescriptor, dataset: MapDataset | undefined, 
     case 'path':
       return buildPathLayer(desc, dataset, anim);
     case 'line':
-      return buildLineLayer(desc, dataset, anim);
+      return buildLineLayer(desc, anim, window);
     case 'column':
-      return buildColumnLayer(desc, dataset, anim);
+      return buildColumnLayer(desc, dataset, anim, window, trajectory);
     case 'text':
       return buildTextLayer(desc, dataset);
     default:
@@ -276,14 +339,53 @@ function buildPathLayer(desc: DeckLayerDescriptor, _dataset: MapDataset, anim: A
 // LineLayer — true 3D line segments (trajectories)
 // ---------------------------------------------------------------------------
 
-function buildLineLayer(desc: DeckLayerDescriptor, _dataset: MapDataset, anim: AnimationParams) {
+function playbackBounds(window: TrajectoryTimeWindow, anim: AnimationParams) {
+  if (anim.progress >= 1) return window;
+  const duration = window.endMs - window.startMs;
+  const time = window.startMs + duration * anim.progress;
+  const halfSlice = duration * (anim.sliceCount > 0 ? 0.5 / anim.sliceCount : 0.05);
+  return anim.mode === 'progressive'
+    ? { startMs: window.startMs, endMs: time }
+    : {
+      startMs: Math.max(window.startMs, time - halfSlice),
+      endMs: Math.min(window.endMs, time + halfSlice),
+    };
+}
+
+const segmentWindowCache = new WeakMap<TrajectorySegment[], {
+  window: TrajectoryTimeWindow;
+  segments: TrajectorySegment[];
+}>();
+
+function segmentsInWindow(segments: TrajectorySegment[], window: TrajectoryTimeWindow) {
+  const cached = segmentWindowCache.get(segments);
+  if (cached?.window === window) return cached.segments;
+  const clipped: TrajectorySegment[] = [];
+  for (const segment of segments) {
+    const visible = clipTrajectorySegment(segment, window);
+    if (visible) clipped.push(visible);
+  }
+  segmentWindowCache.set(segments, { window, segments: clipped });
+  return clipped;
+}
+
+function buildLineLayer(
+  desc: DeckLayerDescriptor,
+  anim: AnimationParams,
+  window: TrajectoryTimeWindow | null,
+) {
   const cfg = desc.config;
 
   // LineLayer data: array of { source, target, properties } segments
-  let segmentData = (cfg.segmentData ?? []) as any[];
+  let segmentData = filterHiddenUsers((cfg.segmentData ?? []) as TrajectorySegment[], desc.hiddenUserIds);
 
-  // Filter by animation progress
-  if (anim.progress < 1) {
+  if (window) {
+    segmentData = segmentsInWindow(segmentData, window);
+    if (anim.progress < 1) {
+      const bounds = playbackBounds(window, anim);
+      segmentData = segmentData.flatMap(segment => clipTrajectorySegment(segment, bounds) ?? []);
+    }
+  } else if (anim.progress < 1) {
     segmentData = segmentData.filter(
       (s: any) => passesTimeFilter(s.properties?.[PROCESSED_TIME_FIELD] ?? 0, anim),
     );
@@ -319,12 +421,21 @@ function buildLineLayer(desc: DeckLayerDescriptor, _dataset: MapDataset, anim: A
 // ColumnLayer — 3D boxes/cylinders (stay points, anchors)
 // ---------------------------------------------------------------------------
 
-function buildColumnLayer(desc: DeckLayerDescriptor, dataset: MapDataset, anim: AnimationParams) {
+function buildColumnLayer(
+  desc: DeckLayerDescriptor,
+  dataset: MapDataset,
+  anim: AnimationParams,
+  window: TrajectoryTimeWindow | null,
+  trajectory: MapDataset | undefined,
+) {
   const cfg = desc.config;
-  let features = dataset.data.features;
+  let features = filterHiddenUsers(dataset.data.features, desc.hiddenUserIds);
 
-  // Filter by animation progress
-  if (anim.progress < 1) {
+  const range = window && trajectory ? getTrajectoryTimeRange(trajectory) : null;
+  if (window && range) {
+    const bounds = playbackBounds(window, anim);
+    features = features.flatMap(feature => clipStay(feature, bounds, range) ?? []);
+  } else if (anim.progress < 1) {
     features = features.filter(
       f => passesTimeFilter(f.properties?.[PROCESSED_TIME_FIELD] ?? 0, anim),
     );
@@ -763,4 +874,50 @@ function buildColorAccessor(
     const t = Math.max(0, Math.min(1, (val - domain[0]) / (domain[1] - domain[0] || 1)));
     return interpolateColor(rgbPalette, t);
   };
+}
+
+function buildPrismLayers(desc: DeckLayerDescriptor, frame: PrismDrawing) {
+  const role = desc.config.prismPart as PrismPart;
+  const { faces, paths, points } = frame[role];
+  const options = { opacity: desc.opacity, parameters: { depthWriteEnabled: false } };
+  const out = [];
+  if (faces.length) out.push(new SolidPolygonLayer<Mark>({
+    ...options, id: desc.id + '-faces', data: faces, _full3d: true,
+    getPolygon: d => d.coords, getFillColor: d => d.color, pickable: false,
+    updateTriggers: { getPolygon: [], getFillColor: [] },
+  }));
+  if (paths.length && paths.every(p => p.coords.length === 2)) {
+    out.push(new LineLayer<Mark>({
+      ...options, id: desc.id + '-lines', data: paths,
+      getSourcePosition: d => d.coords[0], getTargetPosition: d => d.coords[1], getColor: d => d.color,
+      getWidth: role === 'ground' ? 1.5 : 2, widthUnits: 'pixels',
+      pickable: role === 'body' || role === 'ground',
+      updateTriggers: { getSourcePosition: [], getTargetPosition: [], getColor: [] },
+    }));
+  } else if (paths.length) out.push(new PathLayer<Mark>({
+    ...options, id: desc.id + '-lines', data: paths,
+    getPath: d => d.coords, getColor: d => d.color,
+    getWidth: role === 'envelope' ? 1.2 : role === 'ground' ? 1.3 : 1.8, widthUnits: 'pixels',
+    pickable: role === 'body' || role === 'ground',
+    updateTriggers: { getPath: [], getColor: [] },
+  }));
+  if (points.length) out.push(new ScatterplotLayer<Mark>({
+    ...options, id: desc.id + '-points', data: points,
+    getPosition: d => d.coords[0], getFillColor: d => d.color,
+    getRadius: role === 'anchors' ? 8 : role === 'axes' ? 2.5 : 4, radiusUnits: 'pixels', pickable: false,
+    updateTriggers: { getPosition: [], getFillColor: [] },
+  }));
+  if (role === 'envelope' && frame.activeHull) out.push(new PolygonLayer({
+    ...options, id: desc.id + '-active', data: [frame.activeHull],
+    getPolygon: ring => ring, getFillColor: [70, 130, 220, 45], getLineColor: [40, 90, 200, 220],
+    getLineWidth: 2.5, lineWidthUnits: 'pixels', pickable: false, updateTriggers: { getPolygon: [] },
+  }));
+  if (role === 'axes') out.push(new TextLayer({
+    ...options, id: desc.id + '-ticks', data: frame.labels, getSize: 12, fontFamily: 'Arial, sans-serif',
+    getAlignmentBaseline: 'center', getTextAnchor: 'end', getPixelOffset: [-6, 0],
+    getColor: [36, 52, 73], background: true, getBackgroundColor: [255, 255, 255, 215],
+    backgroundPadding: [3, 1], getText: d => d.text, getPosition: d => d.position,
+    pickable: false, updateTriggers: { getPosition: [], getText: [] },
+  }));
+  return out;
 }

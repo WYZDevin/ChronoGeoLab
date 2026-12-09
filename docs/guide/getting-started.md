@@ -61,8 +61,26 @@ Each command prints a container ID when it succeeds.
 ::: tip First start is slower
 The first start downloads the images and can take a few minutes. If you see
 **"name is already in use"**, the container already exists — start it from the
-**Containers** tab instead.
+**Containers** tab instead. To install a newer release, follow the update steps
+below rather than restarting the old container.
 :::
+
+### Updating an existing installation
+
+Docker does not replace a container just because a newer `latest` image exists.
+In Docker Desktop, stop and delete `cgl-backend` and `cgl-frontend`, pull both
+images again, and repeat Option A with the same ports. The containers are
+stateless, so deleting them does not delete an uploaded dataset or project file.
+
+From a terminal, replace both containers with freshly pulled images:
+
+```bash
+docker pull yongzwu/chronogeolab-backend:latest
+docker pull yongzwu/chronogeolab-frontend:latest
+docker rm -f cgl-backend cgl-frontend
+docker run -d --name cgl-backend -p 8000:8000 yongzwu/chronogeolab-backend:latest
+docker run -d --name cgl-frontend -p 5173:80 yongzwu/chronogeolab-frontend:latest
+```
 
 ## Step 3 — Open the app
 
@@ -87,6 +105,10 @@ build a Space-Time Prism from it.
 
    ![Upload data](/getting-started/data-source.png)
    ![Map columns](/getting-started/map-columns.png)
+
+   The bundled individual sample contains precise real-world coordinates and
+   timestamps. Treat it as sensitive data and confirm appropriate permission
+   before redistributing it or presenting identifiable locations.
 
 2. **Pick a tool.** On the **Select Analysis Tool** screen, choose
    **3D Trajectory**.
@@ -115,20 +137,25 @@ build a Space-Time Prism from it.
    ![Select the home location as the start anchor](/getting-started/select-home-anchor.png)
    ![Select an activity stay as the end anchor](/getting-started/select-end-anchor.png)
 
-2. **Configure.** Click **Build Space-Time Prism**; the settings panel opens on
-   the right. This example uses a **60 km/h** travel speed with **Free-flow**
-   speed realism. To approximate the user's actual travel speed instead, switch
-   **Speed Realism** to **Auto**.
+2. **Configure.** Click **Build Space-Time Prism**. The right panel opens on
+   **Classic** for unrestricted travel. Choose **Network-based** for travel
+   along connected roads. **Network + Hull** snaps the anchors to those
+   roads without deducting access time and adds a 3D shell.
+   This example uses **Original**, driving and **Free-flow** speeds.
 
    ![Space-Time Prism settings](/getting-started/stp-tool-setting.png)
 
-3. **Run.** Click **Run**. Computation takes from under a minute to several
-   minutes depending on the anchor area and settings. When it finishes, a heat
-   map of potential dwell time appears alongside a 3D prism view.
+3. **Build.** Click **Start Building**. Classic shows a continuous prism with
+   an elliptical ground projection. Network-based shows reachable roads and
+   their time windows. In Network + Hull, toggle **3D convex hull** to compare
+   the shell with the road slices. Original includes a potential dwell-time heat map.
 
    ![Space-Time Prism result](/getting-started/stp-result.png)
 
-4. **Take a closer look.** Click **Focused 3D View** at the bottom-left of the
+4. **Take a closer look.** In Classic, Network-based and Network + Hull, use **Display** in
+   the result panel. Select **Single slice** to play through time or **Focused
+   3D view** to adjust the vertical scale. Use **Export prism GeoJSON** to
+   save the calculation. In Original, click **Focused 3D View** at the bottom-left of the
    map. It zooms in on the prism and shows the potential path area at each time
    slice between the anchors. Right-click and drag to change the viewing angle,
    or press play to animate the prism over time.

@@ -1,12 +1,15 @@
 import { useMemo } from 'react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
-import { setViewState } from '@/stores/map-slice';
+import { removeDataset, setTrajectoryTimeWindow, setViewState } from '@/stores/map-slice';
 import { setAnimationPlaying, setAnimationProgress, setAnimationSpeed, setAnimationMode, setAnimationLoop } from '@/stores/map-slice';
 import { updateSettings } from '@/stores/settings-slice';
 import { togglePinMode, clearPins } from '@/stores/pin-slice';
 import { closeExplorer } from '@/stores/prism-explorer-slice';
 import { Plus, Minus, Compass, Sun, Moon, Globe, Play, Pause, RotateCcw, Repeat, Layers, AlignStartVertical, MapPin, X } from 'lucide-react';
 import type { AnimationMode } from '@/interfaces/map-types';
+import { formatAlignedTime } from '@/utils/axes-utils';
+import { getTrajectoryTimeRange } from '@/services/trajectory-time-window';
+import { TrajectoryTimeWindowControls } from './trajectory-time-window-controls';
 
 const SPEED_OPTIONS = [0.25, 0.5, 1, 2, 4, 8] as const;
 
@@ -16,12 +19,18 @@ export const MapControls: React.FC = () => {
   const mapStyle = useAppSelector(s => s.settings.defaultMapStyle);
   const animation = useAppSelector(s => s.map.animation);
   const datasets = useAppSelector(s => s.map.datasets);
+  const layers = useAppSelector(s => s.map.layers);
+  const timeWindow = useAppSelector(s => s.map.trajectoryTimeWindow);
+  const prismIds = useAppSelector(s => s.prismExplorer.ownedDatasetIds);
   const pinMode = useAppSelector(s => s.pin.pinMode);
   const pinCount = useAppSelector(s => s.pin.pins.length);
 
   // Toggle pin-point mode. Entering it disables the space-time prism explorer.
   const togglePins = () => {
-    if (!pinMode) dispatch(closeExplorer());
+    if (!pinMode) {
+      prismIds.forEach(id => dispatch(removeDataset(id)));
+      dispatch(closeExplorer());
+    }
     dispatch(togglePinMode());
   };
 
@@ -39,20 +48,46 @@ export const MapControls: React.FC = () => {
   const timeRange = useMemo(() => {
     let minT = Infinity;
     let maxT = -Infinity;
+    let aligned = true;
+    let alignedStart = Infinity;
     for (const ds of Object.values(datasets)) {
       for (const f of ds.data.features) {
         const t = f.properties?._timestamp as number | undefined;
         if (typeof t === 'number' && isFinite(t)) {
+          const elapsed = f.properties?._elapsed_ms;
+          if (typeof elapsed === 'number' && Number.isFinite(elapsed)) {
+            const start = t - elapsed;
+            if (alignedStart !== Infinity && alignedStart !== start) aligned = false;
+            alignedStart = start;
+          } else {
+            aligned = false;
+          }
           if (t < minT) minT = t;
           if (t > maxT) maxT = t;
         }
       }
     }
     if (!isFinite(minT) || !isFinite(maxT)) return null;
-    return { min: minT, max: maxT };
+    return { min: aligned ? alignedStart : minT, max: maxT, aligned };
   }, [datasets]);
 
-  const slices = animation.sliceCount;
+  const timelines = useMemo(() => layers.flatMap(layer => {
+    if (layer.datasetId !== layer.trajectoryGroupId) return [];
+    const dataset = datasets[layer.datasetId];
+    const range = dataset ? getTrajectoryTimeRange(dataset) : null;
+    return range && range.endMs > range.startMs ? [{ groupId: dataset.id, range }] : [];
+  }), [datasets, layers]);
+  const windowRange = timeWindow
+    ? timelines.find(timeline => timeline.groupId === timeWindow.groupId)?.range
+    : undefined;
+  const playbackRange = timeWindow && windowRange
+    ? { min: timeWindow.startMs, max: timeWindow.endMs, aligned: windowRange.aligned, origin: windowRange.startMs }
+    : timeRange && { ...timeRange, origin: timeRange.min };
+  const formatPlaybackTime = (ms: number) => playbackRange?.aligned
+    ? formatAlignedTime(ms - playbackRange.origin)
+    : timeWindow ? new Date(ms).toISOString().replace('T', ' ').replace('Z', ' UTC') : formatTimestamp(ms);
+
+  const slices = timeWindow ? 0 : animation.sliceCount;
   const sliderStep = slices > 0 ? 1 / slices : 0.002;
 
   // Current slice index (1-based)
@@ -96,11 +131,9 @@ export const MapControls: React.FC = () => {
   };
 
   // Current time label derived from progress + time range
-  const currentTimeLabel = useMemo(() => {
-    if (!timeRange) return null;
-    const currentMs = timeRange.min + animation.currentProgress * (timeRange.max - timeRange.min);
-    return formatTimestamp(currentMs);
-  }, [timeRange, animation.currentProgress]);
+  const currentTimeLabel = playbackRange
+    ? formatPlaybackTime(playbackRange.min + animation.currentProgress * (playbackRange.max - playbackRange.min))
+    : null;
 
   // Slice label — generic, not "Hour"
   const sliceLabel = slices > 0
@@ -165,10 +198,10 @@ export const MapControls: React.FC = () => {
                 {animation.mode === 'window' ? 'Slice' : 'Cumulative'}
               </span>
             </div>
-            {timeRange && (
+            {playbackRange && (
               <div className="flex justify-between w-full text-[10px] font-mono text-gray-400 dark:text-gray-500">
-                <span>{formatTimestamp(timeRange.min)}</span>
-                <span>{formatTimestamp(timeRange.max)}</span>
+                <span>{formatPlaybackTime(playbackRange.min)}</span>
+                <span>{formatPlaybackTime(playbackRange.max)}</span>
               </div>
             )}
           </div>
@@ -236,7 +269,7 @@ export const MapControls: React.FC = () => {
             {/* Reset */}
             <button
               onClick={resetAnim}
-              title="Reset (show all)"
+              title={timeWindow ? 'Reset (show time window)' : 'Reset (show all)'}
               className="w-7 h-7 flex-shrink-0 flex items-center justify-center rounded hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -260,6 +293,13 @@ export const MapControls: React.FC = () => {
               </button>
             ))}
           </div>
+          {timelines.length > 0 && (
+            <TrajectoryTimeWindowControls
+              timelines={timelines}
+              active={timeWindow}
+              onChange={window => dispatch(setTrajectoryTimeWindow(window))}
+            />
+          )}
         </div>
       )}
     </>

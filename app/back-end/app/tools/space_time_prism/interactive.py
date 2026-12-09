@@ -11,10 +11,12 @@ from shapely.geometry import Point
 from shapely.ops import unary_union
 
 from ...constants import PROCESSED_HEIGHT_FIELD
+from .models import ANCHOR_MODELS, model_outputs
 from .network_prism import execute_network_anchor_prism
 from .road_network import _parse_timestamps
 from .timing import log_phase
 from .utils import (
+    MAX_PRISM_DURATION_SECONDS,
     SPEED_PRESETS,
     _anchor_label,
     _anchor_timestamp_ms,
@@ -23,6 +25,7 @@ from .utils import (
     _identify_anchors,
     _lift_polygon_z,
     _optimal_z_height,
+    _validate_prism_duration,
 )
 from .prism_geometry import (
     _euclidean_anchor_prism_rows,
@@ -47,6 +50,9 @@ def execute_interactive_prism(
     if isinstance(anchor_a, dict) and isinstance(anchor_b, dict):
         time_field = attributes.get("time") if attributes else None
         return execute_anchor_prism(anchor_a, anchor_b, options, gdf=gdf, time_field=time_field)
+
+    if options.get("prismMode") in ANCHOR_MODELS:
+        raise ValueError("These prism models require two explicit timed anchors.")
 
     _t = perf_counter()
     time_field = attributes.get("time")
@@ -99,12 +105,16 @@ def execute_interactive_prism(
     ppa_polys = []
     feasible = 0
     infeasible = 0
+    skipped_long_windows = 0
 
     for ai in range(len(anchors) - 1):
         i1, i2 = anchors[ai], anchors[ai + 1]
         x1, y1, t1 = coords_x[i1], coords_y[i1], epoch_ms[i1]
         x2, y2, t2 = coords_x[i2], coords_y[i2], epoch_ms[i2]
         dt = (t2 - t1) / 1000  # seconds
+        if dt > MAX_PRISM_DURATION_SECONDS:
+            skipped_long_windows += 1
+            continue
         dist = _haversine_meters(x1, y1, x2, y2)
 
         if dist > speed_ms * dt:
@@ -167,6 +177,11 @@ def execute_interactive_prism(
         outputs.append(prism_gdf)
     else:
         outputs.append(gpd.GeoDataFrame(geometry=[], crs="EPSG:4326"))
+    if skipped_long_windows:
+        outputs[0].attrs["warnings"] = [
+            f"Skipped {skipped_long_windows} prism window(s) longer than "
+            f"{MAX_PRISM_DURATION_SECONDS // 60} minutes."
+        ]
 
     # 2. Trajectory line (same style as 3D Trajectory tool)
     traj_rows = []
@@ -269,6 +284,18 @@ def execute_anchor_prism(
         "timestamp": _anchor_timestamp_ms(anchor_b),
         "label": _anchor_label(anchor_b, "Anchor B"),
     }
+    if options.get("prismMode") in ANCHOR_MODELS:
+        for point, raw in ((p1, anchor_a), (p2, anchor_b)):
+            # The Explorer sends epoch milliseconds, including dates before 2001.
+            stamp = raw.get("timestamp")
+            if isinstance(stamp, (float, int)):
+                point["timestamp"] = int(stamp)
+            elif not point["timestamp"]:
+                raise ValueError("Both anchors need timestamps.")
+        if p2["timestamp"] < p1["timestamp"]:
+            p1, p2 = p2, p1
+        return model_outputs(p1, p2, options, gdf, time_field)
+
     if p2["timestamp"] < p1["timestamp"]:
         p1, p2 = p2, p1
 
@@ -283,6 +310,7 @@ def execute_anchor_prism(
     dt_s = (p2["timestamp"] - p1["timestamp"]) / 1000
     if dt_s <= 0:
         raise ValueError("Selected anchor time window must be positive")
+    _validate_prism_duration(dt_s)
 
     speed_mode = options.get("speedMode", "walking")
     speed_kmh = (

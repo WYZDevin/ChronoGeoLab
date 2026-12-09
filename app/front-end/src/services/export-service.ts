@@ -209,6 +209,8 @@ const ANALYSIS_RENAMES: Record<string, string> = {
   _stay_id: 'stay_id',
   _stay_label: 'stay_label',
   _stay_duration: 'stay_duration_sec',
+  _stay_start_ms: 'stay_start_ms',
+  _stay_end_ms: 'stay_end_ms',
   _stay_point_count: 'stay_point_count',
   // Potential Path Area summary stats (interactive prism)
   _ppa_total_area_m2: 'ppa_area_m2',
@@ -245,6 +247,16 @@ const cleanAnalysisProperties = (
     if (VIS_ONLY_FIELDS.has(key) || ALIAS_FIELDS.has(key)) continue;
     if (value !== null && typeof value === 'object') continue;
     out[key] = value;
+  }
+  const original = props?._original_timestamp_ms;
+  if (typeof original === 'number' && Number.isFinite(original)) {
+    out.timestamp_ms = original;
+    out.time_iso = new Date(original).toISOString();
+    const display = props?._timestamp;
+    if (typeof props?._elapsed_ms === 'number' && typeof display === 'number' && Number.isFinite(display)) {
+      out.display_timestamp_ms = display;
+      out.display_time_iso = new Date(display).toISOString();
+    }
   }
   return out;
 };

@@ -7,13 +7,15 @@ import { DeckAdapter } from '../../deck-adapter';
 import { toolRegistry } from '@/utils/tool-registry';
 import { exportAnalysisGeoJSON } from '../../../services/export-service';
 import { Download } from 'lucide-react';
-import { getLargeFile } from '../../../services/large-file-cache';
+import { buildAnalysisRequest } from '@/services/analysis-request';
 import { selectActiveResearchArea } from '../../../stores/research-area-slice';
+import { clearSelectedAnchor } from '../../../stores/map-slice';
 import { BackendProgress } from '../../custom-components/backend-progress';
+import { PrismAnchorRow } from '../../prism-anchor-row';
 
 const VisualizationStep = () => {
     const dispatch = useAppDispatch();
-    const { selectedToolId, selectedData, fieldMapping, toolOptions, executionMode } = useAppSelector(state => state.workflow);
+    const { selectedToolId, selectedData, selectedDataSourceId, fieldMapping, toolOptions, executionMode } = useAppSelector(state => state.workflow);
     const { sideLength, heightScale } = useAppSelector(state => state.metadata);
     const dataSourcesById = useAppSelector(state => state.data.dataSources);
     const selectedTool = selectedToolId ? toolRegistry.getTool(selectedToolId) : null;
@@ -25,6 +27,7 @@ const VisualizationStep = () => {
 
     const deckDatasets = useAppSelector(state => state.map.datasets);
     const selectedAnchors = useAppSelector(state => state.map.selectedAnchors);
+    const [anchorA, anchorB] = selectedAnchors;
     const activeResearchArea = useAppSelector(selectActiveResearchArea);
     const hasExistingData = useMemo(() => {
         return Object.keys(deckDatasets).length > 0;
@@ -46,38 +49,15 @@ const VisualizationStep = () => {
         setIsAnalyzing(true);
 
         try {
-            const isInteractivePrism =
-                selectedToolId === 'space-time-prism' &&
-                toolOptions.analysisMode === 'interactive';
-
-            // Inject selected anchors only for the explanatory clicked-anchor prism.
-            const effectiveOptions: Record<string, unknown> = { ...toolOptions, sideLength, heightScale };
-            if (isInteractivePrism && selectedAnchors.length >= 2) {
-                effectiveOptions._anchorA = selectedAnchors[0];
-                effectiveOptions._anchorB = selectedAnchors[1];
-            }
-
-            // Space-Time Cube env join needs the environment dataset's features.
-            // Large files live in large-file-cache (resolved inside the engine);
-            // small files live only in Redux, so hand their data to the engine.
-            if (selectedToolId === 'space-time-cube' && effectiveOptions.envDataset) {
-                const envId = effectiveOptions.envDataset as string;
-                if (!getLargeFile(envId)) {
-                    const envData = dataSourcesById[envId]?.data;
-                    if (envData?.features?.length) {
-                        effectiveOptions.envDatasetData = envData;
-                    }
-                }
-            }
-
-            const request = {
+            const request = buildAnalysisRequest({
                 toolId: selectedToolId,
                 data: selectedData,
-                attributes: fieldMapping || undefined,
-                options: effectiveOptions,
-                mode: executionMode || 'frontend',
-                researchArea: activeResearchArea || undefined,
-            };
+                dataSourceId: selectedDataSourceId,
+                attributes: fieldMapping ?? undefined,
+                mode: executionMode ?? 'frontend',
+                researchArea: activeResearchArea ?? undefined,
+                options: toolOptions,
+            }, { sideLength, heightScale, selectedAnchors, dataSourcesById });
 
             const result = await analysisEngine.execute(request);
 
@@ -114,23 +94,23 @@ const VisualizationStep = () => {
         } finally {
             setIsAnalyzing(false);
         }
-    }, [selectedData, selectedToolId, fieldMapping, toolOptions, sideLength, heightScale, analysisEngine, dispatch, hasExistingData, selectedAnchors, dataSourcesById, activeResearchArea]);
+    }, [selectedData, selectedDataSourceId, selectedToolId, executionMode, fieldMapping, toolOptions, sideLength, heightScale, analysisEngine, dispatch, hasExistingData, selectedAnchors, dataSourcesById, activeResearchArea]);
 
     // For individual prism mode: wait for 2 anchor selections before running.
     // PASTA mode is schedule-based and should run immediately.
     const isPrismTool = selectedToolId === 'space-time-prism';
     const isInteractivePrism = isPrismTool && toolOptions.analysisMode === 'interactive';
-    const prismReady = !isInteractivePrism || selectedAnchors.length >= 2;
+    const hasAnchorPair = Boolean(anchorA && anchorB);
+    const prismReady = !isInteractivePrism || hasAnchorPair;
 
     // Reset hasRunAnalysis when anchors change so prism can re-run
-    const anchorCount = selectedAnchors.length;
     useEffect(() => {
-        if (isInteractivePrism && anchorCount >= 2) {
+        if (isInteractivePrism && hasAnchorPair) {
             hasRunAnalysis.current = false;
             setAnalysisResult(null);
             setMapActionChoice('none');
         }
-    }, [isInteractivePrism, anchorCount]);
+    }, [isInteractivePrism, hasAnchorPair]);
 
     useEffect(() => {
         if (selectedData && selectedToolId && !hasRunAnalysis.current && prismReady) {
@@ -310,19 +290,9 @@ const VisualizationStep = () => {
                     <p className="text-gray-700 mb-4 text-base">
                         Click on two locations (e.g., stay points from a 3D Trajectory analysis) to define the prism anchors.
                     </p>
-                    <div className="flex justify-center gap-6 text-sm">
-                        <div className="flex items-center gap-2">
-                            <span className={`w-6 h-6 rounded-full ${selectedAnchors.length >= 1 ? 'bg-red-500' : 'bg-gray-300'} text-white text-xs flex items-center justify-center font-bold`}>A</span>
-                            <span className={selectedAnchors.length >= 1 ? 'text-green-700 font-medium' : 'text-gray-500'}>
-                                {selectedAnchors.length >= 1 ? selectedAnchors[0].label : 'Not selected'}
-                            </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <span className={`w-6 h-6 rounded-full ${selectedAnchors.length >= 2 ? 'bg-blue-500' : 'bg-gray-300'} text-white text-xs flex items-center justify-center font-bold`}>B</span>
-                            <span className={selectedAnchors.length >= 2 ? 'text-green-700 font-medium' : 'text-gray-500'}>
-                                {selectedAnchors.length >= 2 ? selectedAnchors[1].label : 'Not selected'}
-                            </span>
-                        </div>
+                    <div className="grid gap-2 text-left sm:grid-cols-2">
+                        <PrismAnchorRow slot="A" anchor={anchorA} active={!anchorA} onClear={() => dispatch(clearSelectedAnchor('A'))} />
+                        <PrismAnchorRow slot="B" anchor={anchorB} active={!!anchorA && !anchorB} onClear={() => dispatch(clearSelectedAnchor('B'))} />
                     </div>
                 </div>
             )}

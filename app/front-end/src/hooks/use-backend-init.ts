@@ -18,30 +18,33 @@ export function useBackendInit() {
   useEffect(() => {
     let cancelled = false;
 
-    const checkBackend = async (fetchToolList: boolean) => {
+    let needsTools = true;
+    const checkBackend = async () => {
       const healthy = await backendApiService.checkHealth();
       if (cancelled) return;
 
       dispatch(setBackendStatus(healthy));
 
-      if (healthy && fetchToolList) {
+      if (healthy && needsTools) {
         const tools = await backendApiService.fetchTools();
         if (!cancelled && tools) {
+          needsTools = tools.length === 0;
           dispatch(setBackendTools(tools));
         }
       }
 
       if (!healthy) {
+        needsTools = true;
         dispatch(setBackendTools([]));
       }
     };
 
     // Initial check — fetch tool list on first connection
-    checkBackend(true);
+    checkBackend();
 
-    // Periodic health-only re-check
+    // Rediscover tools after a disconnect or a failed initial discovery.
     intervalRef.current = setInterval(() => {
-      checkBackend(false);
+      checkBackend();
     }, HEALTH_CHECK_INTERVAL_MS);
 
     return () => {

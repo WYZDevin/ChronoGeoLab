@@ -84,9 +84,9 @@ its length.
 
 ## 4. Aligning start times across subjects
 
-When **Align User Start Times** is on and there is more than one subject, the Z
-axis switches from calendar time to **elapsed time from each subject's own
-start**. Each subject's first *day* becomes their zero point:
+When **Align Users by First Day (UTC)** is on and there is more than one
+subject, the Z axis measures elapsed time from midnight UTC on each subject's
+first recorded day.
 
 ```
 day(t)          = floor(t / 86 400 000) · 86 400 000      # midnight of that day
@@ -97,8 +97,8 @@ time_progress   = elapsed / max(elapsed)
 
 Because each subject is shifted by a whole number of days, time-of-day is
 preserved while different calendar dates line up on a shared *Day 1 … Day n*
-axis. The exported timestamp is re-anchored to the dataset's first day plus the
-elapsed offset, and an `_elapsed_ms` attribute is added.
+axis. Display timestamps are re-anchored to midnight UTC of the dataset's
+earliest day plus the elapsed offset.
 
 ## 5. Building the path
 
@@ -109,41 +109,50 @@ subjects.
 
 ## 6. Stay-point detection
 
-Stay points are computed only when **Visualize Stay Points** is enabled. Two
-methods are available.
+Enable **Visualize Stay Points** to process each user's fixes in chronological
+order. Detection uses original UTC times. Each qualifying visit gets a separate
+marker at the midpoint of its displayed time interval, including repeat visits
+to the same place.
 
-### Label-based (when a Stay Location Field is set)
+### GPS sliding window
 
-Consecutive points sharing the same label value are grouped into one stay
-episode. For each group the tool emits a single marker at the group centroid
-`(mean x, mean y, mean height)`, with:
+With **Stay Location Field** blank, ChronoGeoLab follows
+[Trackintel's sliding staypoint algorithm](https://github.com/mie-lab/trackintel/blob/261801af20b5639e677afbf9035e5f7fd9d6bfcd/trackintel/preprocessing/positionfixes.py#L479-L579).
+Duplicate observations with identical user, time and coordinates count once for
+detection. Both trajectory layers keep every input row.
 
-- **duration** = `(last timestamp − first timestamp) / 1000` seconds,
-- the number of points in the group,
-- the label value.
+1. Start a window at the first fix. Compare each new fix with this fixed origin.
+2. If the interval since the **previous** fix exceeds the maximum gap (15 minutes
+   by default), discard the open window and restart at the new fix.
+3. Otherwise, a distance **greater than or equal to** the departure threshold
+   (100 m by default) ends the window. Keep the stay if the elapsed time up to
+   this departure is at least the minimum (5 minutes by default). The departure
+   fix starts the next window even when the preceding one was too short.
+4. By default, a track ending without a departure leaves its final window
+   unconfirmed. **Include Last Stay** retains it if it qualifies, using the
+   last fix for both time and position. This applies once per user and does
+   not change gap handling.
 
-### Proximity-based (fallback)
+For example, fixes at 10:00 and 10:03 near a building followed by a departure
+at 10:06 give a six-minute stay with **two** member fixes. The departure
+contributes only its time. The center uses each distinct member coordinate once,
+with a circular mean for longitude so a stay across the antimeridian remains
+near 180°, and an arithmetic mean for latitude.
 
-When no label field is available, a point is flagged as part of a stay if it has
-at least one **temporal neighbour within a distance threshold**. The scan walks
-outward in time from each point and stops as soon as the time window is exceeded:
-
-```
-for each point i:
-    count neighbours j (both earlier and later) where
-        |timestamp[i] − timestamp[j]| ≤ time_window   AND
-        haversine(point i, point j) < stay_threshold
-    mark i as a stay if count ≥ 1
-```
-
-Defaults are a **100 m** distance threshold and a **5-minute** time window (the
-UI exposes the window as *Stay Point Time Window*). Distance uses the haversine
-great-circle formula with Earth radius `6 371 000 m`:
+Distance uses the haversine great-circle formula with Earth radius `6 371 000 m`.
 
 ```
 a = sin²(Δφ/2) + cos φ₁ · cos φ₂ · sin²(Δλ/2)
 d = 2 · 6 371 000 · atan2(√a, √(1−a))
 ```
+
+### Label-based stays
+
+When a **Stay Location Field** is selected, consecutive fixes with the same
+trimmed, non-empty label form a visit. A different or blank label, a long gap,
+or the end of a user's track closes the visit at its last matching fix.
+The minimum duration still applies. The center averages all member coordinates.
+Departure distance and **Include Last Stay** apply only to GPS detection.
 
 ## 7. Optional 2D ground path
 
@@ -172,6 +181,7 @@ markers keep the centroid height). Key properties on each trajectory feature:
 | Property | Meaning |
 |----------|---------|
 | `_timestamp` | Point time in epoch milliseconds (aligned value when start-time alignment is on). |
+| `_original_timestamp_ms` | Original point time in epoch milliseconds. For a stay marker, this is the midpoint of its original interval. |
 | `_time_progress` | Position in the time range, `0…1`, used for coloring. |
 | `_processed_height` | The point's scaled Z height in meters. |
 | `_processed_neighbors` | Indices of the connected previous/next points in the same track. |
@@ -179,16 +189,17 @@ markers keep the centroid height). Key properties on each trajectory feature:
 | `latitude`, `longitude` | Extracted coordinates. |
 | `_dataset_type` | Layer role, e.g. `time-geography-trajectory`, `time-geography-trajectory-2d`, `stay-point`. |
 | `_user_id`, `color_rgba` | Present when the data is split by subject. |
-| `_elapsed_ms` | Present when start-time alignment is on. |
+| `_elapsed_ms` | Milliseconds from midnight UTC on the user's first recorded day, present when alignment is on. |
 
-Stay-point features additionally carry `_stay_id`, `_stay_label`,
-`_stay_duration` (seconds), and `_stay_point_count`.
+Stay-point features additionally carry `_stay_id`, `_stay_duration` (seconds),
+`_stay_point_count`, and the original `_stay_start_ms` and `_stay_end_ms` in
+Unix milliseconds. Label-based stays also carry `_stay_label`.
 
 ::: tip Exported vs. displayed
 The map lifts points into 3D for display, but the [exported GeoJSON](/tools/#exporting-results)
-keeps flat 2D geometry and stores time in `timestamp_ms` / `time_iso`
-attributes. Renderer-only fields (heights, normalized time, colors) are stripped
-on export.
+keeps flat 2D geometry and stores original time in `timestamp_ms` / `time_iso`.
+When aligned, it also stores `display_timestamp_ms`, `display_time_iso` and
+`elapsed_ms`. Renderer-only fields are stripped on export.
 :::
 
 ## Reference axes and time labels
@@ -198,4 +209,4 @@ the result bounds, not by the computation above. In calendar-time mode the
 **Z-Axis Time Labels Interval** chooses the tick spacing (Auto, 1h, 4h, 12h,
 24h); if a fixed interval would produce more than ~10 labels it is widened
 automatically. In aligned (elapsed-time) mode, ticks are labeled `Day N`, `+Xh`,
-or `+Xm` relative to each subject's start.
+or `+Xm` relative to midnight UTC on each subject's first recorded day.

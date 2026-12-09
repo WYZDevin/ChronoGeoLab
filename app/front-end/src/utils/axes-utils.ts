@@ -10,8 +10,8 @@ export interface AxesContext {
   bounds: { minLng: number; maxLng: number; minLat: number; maxLat: number };
   timestamps: number[];
   totalAltitude: number;
-  // Per-user elapsed times (ms from each user's own start). Present only when
-  // the 3D Trajectory tool runs with "Align User Start Times" enabled; when set,
+  // Per-user elapsed times (ms from each user's first midnight UTC). Present only when
+  // the 3D Trajectory tool runs with "Align Users by First Day (UTC)" enabled; when set,
   // the Z-axis is labeled as elapsed time (Day 1…Day n) instead of absolute dates.
   elapsedMs?: number[];
 }
@@ -174,7 +174,7 @@ export function createSharedAxes(
 
   // Time labels along Z-axis.
   // Elapsed-time mode (per-user alignment): label as "Day 1…Day n" relative to
-  // each user's own start instead of absolute dates.
+  // midnight UTC on each user's first recorded day.
   const elapsedMs = context.elapsedMs ?? [];
   const maxElapsed = elapsedMs.length > 0 ? Math.max(...elapsedMs) : 0;
 
@@ -331,6 +331,12 @@ export function createSharedAxes(
 // ========================================
 
 const DAY_MS = 86_400_000;
+
+export function formatAlignedTime(elapsedMs: number): string {
+  const day = Math.floor(elapsedMs / DAY_MS) + 1;
+  const clock = new Date(elapsedMs % DAY_MS).toISOString().slice(11, 19);
+  return `Day ${day}, ${clock} UTC`;
+}
 
 // Tick positions (in elapsed ms) for the elapsed-time Z-axis: one per day when
 // the span covers at least a day, otherwise start / middle / end.

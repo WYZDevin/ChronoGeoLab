@@ -29,9 +29,15 @@ Given two timed anchor points, such as *"I was here at 9:00 and there at
 between. The result depends on the time budget and the maximum travel speed.
 Its 2D footprint on the ground is the **Potential Path Area (PPA)**.
 
-The [Space-Time Prism](/tools/space-time-prism) tool computes this either on a
-**road network** for realistic reachability, or as a grid-based approximation
-where supported.
+In [Prism Explorer](/tools/space-time-prism), **Classic** gives the elliptical
+PPA for free movement at a fixed maximum speed. **Network-based** restricts
+travel to roads, so its ground projection is the reachable part of the
+network (PNA). **Network + Hull** starts and ends on the nearest usable roads
+with no access time. Its 3D shell helps visualize the road slices and can
+enclose unreachable locations. **Original** retains the road and H3 dwell-time
+visualization.
+A trajectory records one observed path through time. A prism describes all
+locations and times allowed by the assumptions.
 
 ## Density in space and time
 
@@ -54,8 +60,8 @@ pollution, each cube can show the mean exposure experienced there. See the
 
 ## Normalizing time across subjects
 
-When subjects are tracked on different dates, their absolute timestamps do not
-line up. **Align Start Times** re-bases each subject to elapsed time from their
-own first observation, so everyone appears on a shared "Day 1 ... Day n" time
-axis. This option appears in the 3D Trajectory, STKDE, and Space-Time Cube
-tools.
+When subjects are tracked on different dates, alignment lets you compare them
+on a shared Day 1 timeline. In **3D Trajectory**, **Align Users by First Day
+(UTC)** uses midnight UTC on each subject's first recorded day as the origin
+and preserves each point's UTC time of day. In **STKDE** and **Space-Time
+Cube**, alignment measures elapsed time from each subject's first observation.

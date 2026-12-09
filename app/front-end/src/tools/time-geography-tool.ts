@@ -78,10 +78,10 @@ export class TimeGeographyTool implements SimpleTool {
       },
       {
         key: 'alignUserTime',
-        label: 'Align User Start Times',
+        label: 'Align Users by First Day (UTC)',
         note: 'Only for multi-user trajectory data',
         requires: 'userIdField',
-        description: 'When a User ID column is set and multiple users exist, start every user at the same ground level so the Z-axis shows elapsed time (Day 1…Day n) instead of absolute time. Useful when users were tracked over different date ranges.',
+        description: 'Place midnight UTC of each user’s first recorded day at Day 1. This keeps each point’s UTC time of day and lets you compare tracks recorded on different dates.',
         type: 'boolean',
         defaultValue: false,
         group: 'Trajectory & time alignment'
@@ -97,20 +97,53 @@ export class TimeGeographyTool implements SimpleTool {
       {
         key: 'stayField',
         label: 'Stay Location Field',
-        description: 'Optional. Column whose value marks a stay: consecutive points sharing the same value are grouped into one stay. Leave empty to detect stays automatically from the time window below.',
+        description: 'Leave blank for Trackintel sliding detection using GPS coordinates. Select a column to group consecutive points with the same non-empty label.',
         type: 'field',
         defaultValue: '',
         requires: 'visualizeStay',
         group: 'Stay points'
       },
       {
-        key: 'timeWindow',
-        label: 'Stay Point Time Window (hours)',
-        description: 'Used when no Stay Location Field is set: points clustered within this many hours near the same location are treated as a single stay.',
+        key: 'stayDistanceThreshold',
+        label: 'Departure Distance (meters)',
+        description: 'The first GPS point at least this far from the starting point marks departure. Its time ends the stay and its position starts the next window.',
         type: 'number',
-        defaultValue: 24,
+        defaultValue: 100,
         min: 1,
-        max: 168,
+        step: 'any',
+        requires: 'visualizeStay',
+        visibleWhen: { key: 'stayField', oneOf: [''] },
+        group: 'Stay points'
+      },
+      {
+        key: 'includeLastStay',
+        label: 'Include Last Stay',
+        description: 'Keep a qualifying stay at the end of each user’s track even if no departure was recorded. The last GPS point sets the end time.',
+        note: 'Off by default. GPS stays normally require a recorded departure.',
+        type: 'boolean',
+        defaultValue: false,
+        requires: 'visualizeStay',
+        visibleWhen: { key: 'stayField', oneOf: [''] },
+        group: 'Stay points'
+      },
+      {
+        key: 'timeWindow',
+        label: 'Maximum Gap Between GPS Points (hours)',
+        description: 'A longer gap discards an unconfirmed GPS stay. With labels, it closes the stay at the last matching point.',
+        type: 'number',
+        defaultValue: 0.25,
+        min: 0.01,
+        step: 'any',
+        requires: 'visualizeStay',
+        group: 'Stay points'
+      },
+      {
+        key: 'minStayMinutes',
+        label: 'Minimum Stay Duration (minutes)',
+        description: 'Minimum time from the first point to departure, or to the last included point for a labeled or final stay.',
+        type: 'number',
+        defaultValue: 5,
+        min: 1,
         requires: 'visualizeStay',
         group: 'Stay points'
       }
@@ -315,6 +348,7 @@ export class TimeGeographyTool implements SimpleTool {
         },
         properties: {
           ...feature.properties,
+          _original_timestamp_ms: feature.properties!._timestamp,
           [PROCESSED_TIME_FIELD]: timeProgress,
           [PROCESSED_HEIGHT_FIELD]: scaledHeight,
           [PROCESSED_NEIGHBORS_FIELD]: neighbors,
@@ -384,188 +418,116 @@ export class TimeGeographyTool implements SimpleTool {
       results.push(groundData);
     }
 
-    // 3. Stay points if enabled
     if (options.visualizeStay) {
-      const stayField = (options.stayField as string || '').trim();
-      let stayPoints: FeatureCollection;
-
-      if (stayField) {
-        // Attribute-based: consecutive rows with the same field value = one stay
-        stayPoints = this._detectStaysByField(preprocessedData.features, stayField, latField, lngField);
-      } else {
-        // Fallback: spatial proximity-based detection
-        const timeWindowHours = (options.timeWindow as number) || 24;
-        stayPoints = this._detectAndCreateStayPoints(preprocessedData.features, timeWindowHours, latField, lngField);
-      }
-
-      if (stayPoints.features.length > 0) {
-        const stayPointsData: FeatureCollection = {
-          ...stayPoints,
-          features: stayPoints.features.map(f => ({
-            ...f,
-            properties: {
-              ...f.properties,
-              _dataset_type: 'stay-points',
-              _layer_config: this._createStayPointsLayerConfig()
-            }
-          }))
-        };
-        results.push(stayPointsData);
-      }
+      const stays = this._detectStays(preprocessedData.features, options, latField, lngField);
+      if (stays.features.length) results.push(stays);
     }
 
     return results;
   }
 
-  /**
-   * Detect stay points in trajectory
-   */
-  private _detectAndCreateStayPoints(
+  /** Mirror the backend's Trackintel sliding windows and explicit label runs. */
+  private _detectStays(
     features: GeoJSONFeature[],
-    timeWindowHours: number,
+    options: Record<string, unknown>,
     latField: string,
     lngField: string
   ): FeatureCollection {
-    const distanceThreshold = 100; // meters
-    const timeThreshold = timeWindowHours * 60 * 60 * 1000;
-    const stayPoints: GeoJSONFeature[] = [];
+    const stayField = String(options.stayField ?? '').trim();
+    const rows = features.map(f => f.properties!);
+    const labeled = !!stayField && rows.some(p => Object.prototype.hasOwnProperty.call(p, stayField));
+    const maxGap = Math.round(Number(options.timeWindow ?? 0.25) * 3_600_000);
+    const minDuration = Number(options.minStayMinutes ?? 5) * 60_000;
+    const distance = Number(options.stayDistanceThreshold ?? 100);
+    const stays: GeoJSONFeature[] = [];
 
-    features.forEach((currentFeature, currentIndex) => {
-      const currentLat = currentFeature.properties![latField];
-      const currentLng = currentFeature.properties![lngField];
-      const currentTime = currentFeature.properties!._timestamp;
-
-      let nearbyCount = 0;
-      let minNearbyTime = currentTime;
-      let maxNearbyTime = currentTime;
-
-      // Scan backward while within time threshold (data is sorted by time)
-      for (let i = currentIndex - 1; i >= 0; i--) {
-        const otherTime = features[i].properties!._timestamp;
-        if (currentTime - otherTime > timeThreshold) break;
-
-        const distance = this._calculateDistance(
-          currentLat, currentLng,
-          features[i].properties![latField], features[i].properties![lngField]
-        );
-        if (distance < distanceThreshold) {
-          nearbyCount++;
-          minNearbyTime = Math.min(minNearbyTime, otherTime);
-        }
+    // Only equal-time fixes in the same sorted track can be duplicates.
+    const seen = new Set<string>();
+    const fixes = labeled ? rows : rows.filter((p, i) => {
+      const prev = rows[i - 1];
+      if (!prev || prev._user_id !== p._user_id || prev._original_timestamp_ms !== p._original_timestamp_ms) {
+        seen.clear();
       }
-
-      // Scan forward while within time threshold
-      for (let i = currentIndex + 1; i < features.length; i++) {
-        const otherTime = features[i].properties!._timestamp;
-        if (otherTime - currentTime > timeThreshold) break;
-
-        const distance = this._calculateDistance(
-          currentLat, currentLng,
-          features[i].properties![latField], features[i].properties![lngField]
-        );
-        if (distance < distanceThreshold) {
-          nearbyCount++;
-          maxNearbyTime = Math.max(maxNearbyTime, otherTime);
-        }
-      }
-
-      if (nearbyCount >= 1) {
-        const stayDuration = (maxNearbyTime - minNearbyTime) / 1000;
-        stayPoints.push({
-          ...currentFeature,
-          properties: {
-            ...currentFeature.properties,
-            _is_stay_point: true,
-            _stay_duration: stayDuration,
-            _stay_id: stayPoints.length,
-            _stay_cluster: Math.floor(stayPoints.length / 3)
-          }
-        });
-      }
+      const key = p[lngField] + ',' + p[latField];
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
     });
 
-    return {
-      type: 'FeatureCollection',
-      features: stayPoints
-    };
-  }
+    // A departing fix provides the end time but is outside [start, stop).
+    const addStay = (start: number, stop: number, end: number) => {
+      const first = fixes[start];
+      const last = fixes[end];
+      const duration = last._original_timestamp_ms - first._original_timestamp_ms;
+      const label = String(first[stayField] ?? '').trim();
+      if (duration < minDuration || (labeled && !label)) return;
 
-  /**
-   * Detect stays by grouping consecutive rows with the same field value.
-   * Each run of identical values produces one stay point at the centroid.
-   */
-  private _detectStaysByField(
-    features: GeoJSONFeature[],
-    stayField: string,
-    latField: string,
-    lngField: string
-  ): FeatureCollection {
-    const stayPoints: GeoJSONFeature[] = [];
-    if (features.length === 0) return { type: 'FeatureCollection', features: stayPoints };
-
-    let groupStart = 0;
-
-    for (let i = 1; i <= features.length; i++) {
-      const prev = features[i - 1].properties![stayField];
-      const curr = i < features.length ? features[i].properties![stayField] : undefined;
-
-      // End of a consecutive group
-      if (i === features.length || String(curr) !== String(prev)) {
-        const group = features.slice(groupStart, i);
-
-        // Compute centroid position
-        let sumLat = 0;
-        let sumLng = 0;
-        let sumHeight = 0;
-        let minTime = Infinity;
-        let maxTime = -Infinity;
-
-        for (const f of group) {
-          sumLat += f.properties![latField] as number;
-          sumLng += f.properties![lngField] as number;
-          sumHeight += (f.properties![PROCESSED_HEIGHT_FIELD] as number) ?? 0;
-          const t = f.properties!._timestamp as number;
-          if (t < minTime) minTime = t;
-          if (t > maxTime) maxTime = t;
+      const positions = new Set<string>();
+      let sumLat = 0, sumLng = 0, sin = 0, cos = 0;
+      for (let i = start; i < stop; i++) {
+        const x = fixes[i][lngField], y = fixes[i][latField];
+        if (labeled) {
+          sumLng += x;
+        } else {
+          const key = x + ',' + y;
+          if (positions.has(key)) continue;
+          positions.add(key);
+          sin += Math.sin(x * Math.PI / 180);
+          cos += Math.cos(x * Math.PI / 180);
         }
-
-        const n = group.length;
-        const centroidLat = sumLat / n;
-        const centroidLng = sumLng / n;
-        const centroidHeight = sumHeight / n;
-        const stayDuration = (maxTime - minTime) / 1000; // seconds
-        const midTimeProgress = ((group[0].properties![PROCESSED_TIME_FIELD] as number) +
-          (group[n - 1].properties![PROCESSED_TIME_FIELD] as number)) / 2;
-
-        const label = String(prev ?? 'unknown');
-
-        stayPoints.push({
-          type: 'Feature',
-          geometry: {
-            type: 'Point',
-            coordinates: [centroidLng, centroidLat, centroidHeight],
-          },
-          properties: {
-            ...group[0].properties,
-            [latField]: centroidLat,
-            [lngField]: centroidLng,
-            [PROCESSED_HEIGHT_FIELD]: centroidHeight,
-            [PROCESSED_TIME_FIELD]: midTimeProgress,
-            _timestamp: (minTime + maxTime) / 2,
-            _is_stay_point: true,
-            _stay_duration: stayDuration,
-            _stay_id: stayPoints.length,
-            _stay_label: label,
-            _stay_point_count: n,
-            _stay_cluster: stayPoints.length,
-          },
-        });
-
-        groupStart = i;
+        sumLat += y;
       }
-    }
+      const count = stop - start;
+      const lon = labeled ? sumLng / count : Math.atan2(sin, cos) * 180 / Math.PI;
+      const lat = sumLat / (labeled ? count : positions.size);
+      const midpoint = (key: string) => (first[key] + last[key]) / 2;
+      const height = midpoint(PROCESSED_HEIGHT_FIELD);
+      stays.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [lon, lat, height] },
+        properties: {
+          [latField]: lat, [lngField]: lon,
+          [PROCESSED_HEIGHT_FIELD]: height,
+          [PROCESSED_TIME_FIELD]: midpoint(PROCESSED_TIME_FIELD),
+          _dataset_type: 'stay-points',
+          _layer_config: this._createStayPointsLayerConfig(),
+          _timestamp: midpoint('_timestamp'),
+          _original_timestamp_ms: midpoint('_original_timestamp_ms'),
+          ...(first._elapsed_ms !== undefined ? { _elapsed_ms: midpoint('_elapsed_ms') } : {}),
+          ...(first._user_id !== undefined ? { _user_id: first._user_id } : {}),
+          ...(labeled ? { _stay_label: label } : {}),
+          _is_stay_point: true,
+          _stay_id: stays.length,
+          _stay_start_ms: first._original_timestamp_ms,
+          _stay_end_ms: last._original_timestamp_ms,
+          _stay_duration: duration / 1000,
+          _stay_point_count: count,
+        },
+      });
+    };
 
-    return { type: 'FeatureCollection', features: stayPoints };
+    let start = 0;
+    for (let i = 1; i <= fixes.length; i++) {
+      const first = fixes[start], prev = fixes[i - 1], current = fixes[i];
+      if (!current || current._user_id !== prev._user_id) {
+        if (labeled || options.includeLastStay) addStay(start, i, i - 1);
+      } else {
+        const gap = current._original_timestamp_ms - prev._original_timestamp_ms;
+        if (labeled) {
+          const label = String(first[stayField] ?? '').trim();
+          if (gap <= maxGap && String(current[stayField] ?? '').trim() === label) continue;
+          addStay(start, i, i - 1);
+        } else if (gap <= maxGap) {
+          const offset = this._calculateDistance(
+            first[latField], first[lngField], current[latField], current[lngField],
+          );
+          if (offset < distance) continue;
+          addStay(start, i, i);
+        }
+      }
+      start = i;
+    }
+    return { type: 'FeatureCollection', features: stays };
   }
 
   /**
@@ -581,7 +543,7 @@ export class TimeGeographyTool implements SimpleTool {
     const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
       Math.cos(φ1) * Math.cos(φ2) *
       Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
 
     return R * c;
   }

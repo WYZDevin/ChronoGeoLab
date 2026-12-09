@@ -9,7 +9,7 @@ export interface MapViewState {
 
 export interface DeckLayerDescriptor {
   id: string;
-  type: 'geojson' | 'scatterplot' | 'path' | 'text' | 'column' | 'line';
+  type: 'prism' | 'geojson' | 'scatterplot' | 'path' | 'text' | 'column' | 'line';
   datasetId: string;
   label: string;
   isVisible: boolean;
@@ -17,9 +17,13 @@ export interface DeckLayerDescriptor {
   color: [number, number, number];
   config: Record<string, unknown>;
   visualChannels?: Record<string, unknown>;
+  /** ID of the main 3D dataset shared by this run's trajectory and stay layers. */
+  trajectoryGroupId?: string;
+  hiddenUserIds?: string[];
 }
 
 export interface MapDataset {
+  prism?: Omit<import('./prism').PrismResult, 'data'>;
   id: string;
   label: string;
   data: GeoJSON.FeatureCollection;
@@ -27,6 +31,9 @@ export interface MapDataset {
 }
 
 export interface SelectedAnchor {
+  manualTime?: boolean;
+  trajectoryId?: string;
+  userId?: string;
   lng: number;
   lat: number;
   alt: number;
@@ -34,7 +41,23 @@ export interface SelectedAnchor {
   label: string;
 }
 
+export type PrismAnchorSlot = 'A' | 'B';
+export type PrismAnchorPair = [SelectedAnchor | null, SelectedAnchor | null];
+
 export type AnimationMode = 'progressive' | 'window';
+
+export interface TrajectoryTimeWindow {
+  groupId: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface TrajectorySegment {
+  source: [number, number, number];
+  target: [number, number, number];
+  properties: Record<string, unknown>;
+  endMs?: number;
+}
 
 export interface AnimationState {
   /** Whether the time animation is currently playing */
@@ -56,8 +79,9 @@ export interface MapState {
   mapStyle: 'positron' | 'dark-matter' | 'satellite';
   datasets: Record<string, MapDataset>;
   layers: DeckLayerDescriptor[];
-  /** For Space-Time Prism: user-clicked anchor points (max 2) */
-  selectedAnchors: SelectedAnchor[];
+  /** The selected A and B slots, in that order. */
+  selectedAnchors: PrismAnchorPair;
   /** Time-based animation controls for 3D trajectory */
   animation: AnimationState;
+  trajectoryTimeWindow: TrajectoryTimeWindow | null;
 }

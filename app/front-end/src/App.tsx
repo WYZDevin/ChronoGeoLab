@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { shallowEqual, useSelector } from 'react-redux';
 import { RootState } from './stores/store';
 import { AppProvider } from './contexts/app-context';
+import { AssistantPanel } from './components/assistant/assistant-panel';
 import WorkflowContainer from './components/workflow/workflow-container';
 import DataPanel from './components/data-panel/data-panel';
 import ProgressDialog from './components/custom-components/progress-bar';
 import { progressService } from './components/custom-components/progress-bar';
 import { Button } from './components/ui/button';
-import { ChevronLeft, ChevronDown, Settings as SettingsIcon, X, Database } from 'lucide-react';
+import { ChevronLeft, ChevronDown, Settings as SettingsIcon, X, Database, KeyRound, Sparkles } from 'lucide-react';
 import { ErrorBoundary } from './components/error-boundary';
 import { useKeyboardShortcuts } from './hooks/use-keyboard-shortcuts';
 import { useBackendInit } from './hooks/use-backend-init';
@@ -31,7 +32,19 @@ const AppContent = () => {
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(true);
   const [isToolboxCollapsed, setIsToolboxCollapsed] = useState(false);
   const [isDataPanelOpen, setIsDataPanelOpen] = useState(false);
+  const [focusOpenRouter, setFocusOpenRouter] = useState(
+    () => new URLSearchParams(window.location.search).get('assistant') === 'openrouter',
+  );
+  const [assistantOpen, setAssistantOpen] = useState(focusOpenRouter);
   const [showSettingsPanel, setShowSettingsPanel] = useState(false);
+
+  const openKeySettings = () => {
+    setShowSettingsPanel(false);
+    setIsSidePanelOpen(true);
+    setIsToolboxCollapsed(false);
+    setAssistantOpen(true);
+    setFocusOpenRouter(true);
+  };
 
   const [hasAutoOpenedSidePanel, setHasAutoOpenedSidePanel] = useState(false);
 
@@ -67,7 +80,7 @@ const AppContent = () => {
   }, [prismExplorerActive]);
 
   const sidePanelWidth = isSidePanelOpen ? 600 : 0;
-  const mapWidth = window.innerWidth - sidePanelWidth;
+  const mapWidth = Math.max(1, window.innerWidth - sidePanelWidth);
   const mapHeight = window.innerHeight - 80;
 
 
@@ -75,11 +88,35 @@ const AppContent = () => {
     <>
       {/* Horizontal header across the top of the page */}
       <header className="w-full bg-gradient-to-r from-blue-600 to-indigo-800 text-white p-3 shadow-md flex justify-between items-center">
-        <div className="flex items-center">
-          <h1 className="text-xl font-bold mr-4">ChronoGeoLab</h1>
-          <span className="text-sm border-l border-white/30 pl-4">An open toolkit for time-geographic visualization, space-time analysis, and mobility-based exposure research.</span>
+        <div className="hidden sm:flex items-center min-w-0 mr-3">
+          <h1 className="text-xl font-bold mr-4 shrink-0">ChronoGeoLab</h1>
+          <span className="hidden 2xl:block text-sm border-l border-white/30 pl-4">An open toolkit for time-geographic visualization, space-time analysis, and mobility-based exposure research.</span>
         </div>
-        <div className="flex items-center text-sm space-x-4">
+        <div className="flex w-full justify-between items-center text-sm gap-1 sm:w-auto sm:gap-2 shrink-0">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={prismExplorerActive}
+            aria-pressed={assistantOpen && isSidePanelOpen && !prismExplorerActive}
+            onClick={() => {
+              setAssistantOpen(!assistantOpen || !isSidePanelOpen);
+              setIsSidePanelOpen(true);
+              setIsToolboxCollapsed(false);
+            }}
+            className="text-white hover:bg-white/20 aria-pressed:bg-white/20"
+          >
+            <Sparkles className="hidden min-[360px]:block h-4 w-4" /> AI Assistant
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={prismExplorerActive}
+            onClick={openKeySettings}
+            className="border border-white/30 text-white hover:bg-white/20 hover:text-white"
+            title="Enter your OpenRouter API key"
+          >
+            <KeyRound className="h-4 w-4" /> OpenRouter key
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -87,10 +124,10 @@ const AppContent = () => {
             className="text-white hover:bg-white/20"
             title="Settings"
           >
-            <SettingsIcon className="w-4 h-4 mr-2" />
-            Settings
+            <SettingsIcon className="w-4 h-4" />
+            <span className="sr-only sm:not-sr-only">Settings</span>
           </Button>
-          <div className="flex items-center">
+          <div className="hidden lg:flex items-center">
             <span>Created by </span>
             <img src={'/gispark.png'} alt="GISPark" className="h-10 mr-2" />
           </div>
@@ -109,12 +146,12 @@ const AppContent = () => {
 
         {/* Right side: Merged Side Panel (Workflow + Data) */}
         <div
-          className="relative h-full"
-          style={{ width: isSidePanelOpen ? 600 : 0, overflow: isSidePanelOpen ? 'visible' : 'hidden' }}
+          className="relative h-full max-w-full"
+          style={{ width: sidePanelWidth, overflow: isSidePanelOpen ? 'visible' : 'hidden' }}
         >
           {/* Merged Side Panel */}
           <div
-            className="bg-gray-50 h-full border-l border-gray-200 shadow-lg absolute right-0 top-0 z-10 transition-transform duration-300 ease-in-out"
+            className="bg-gray-50 h-full max-w-screen border-l border-gray-200 shadow-lg absolute right-0 top-0 z-10 transition-transform duration-300 ease-in-out"
             style={{
               width: 600,
               transform: isSidePanelOpen ? 'translateX(0)' : 'translateX(100%)'
@@ -124,7 +161,14 @@ const AppContent = () => {
             <div className="h-full flex flex-col relative overflow-visible">
               {/* Workflow Section — the prism explorer takes over the toolbox
                   area while it is active; closing it returns to the tools. */}
-              <div className={`flex-1 min-h-0 transition-all duration-300`}>
+              <AssistantPanel
+                active={assistantOpen && isSidePanelOpen && !prismExplorerActive}
+                focusOpenRouter={focusOpenRouter}
+                onKeyFocused={() => setFocusOpenRouter(false)}
+                onBack={() => setAssistantOpen(false)}
+                onUpload={() => setIsDataPanelOpen(true)}
+              />
+              <div hidden={assistantOpen && !prismExplorerActive} className="flex-1 min-h-0 transition-all duration-300">
                 {prismExplorerActive ? (
                   <PrismExplorerPanel />
                 ) : !isToolboxCollapsed ? (
@@ -211,7 +255,8 @@ const AppContent = () => {
 
       {/* Settings Panel */}
       {showSettingsPanel && (
-        <SettingsPanel onClose={() => setShowSettingsPanel(false)} />
+        <SettingsPanel onClose={() => setShowSettingsPanel(false)}
+          onOpenRouter={prismExplorerActive ? undefined : openKeySettings} />
       )}
     </>
   );

@@ -38,8 +38,10 @@ class TimeGeographyOptions(BaseModel):
     model_config = ConfigDict(extra="ignore")
     visualizeStay: bool = False
     stayField: str = ""
-    stayDistanceThreshold: float = 100.0
-    timeWindow: int = 300_000
+    stayDistanceThreshold: float = Field(default=100.0, gt=0, allow_inf_nan=False)
+    includeLastStay: bool = False
+    timeWindow: int = Field(default=900_000, gt=0)  # maximum gap between fixes, in ms
+    minStayMinutes: float = Field(default=5, gt=0, allow_inf_nan=False)
     show2D: bool = False  # also emit the trajectory flattened onto the map plane (Z=0)
     userIdField: str = ""  # column splitting the data into per-user trajectories
     alignUserTime: bool = False  # shift each user's trajectory so all start on the same day

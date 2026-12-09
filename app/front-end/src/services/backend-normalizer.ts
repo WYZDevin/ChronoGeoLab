@@ -101,10 +101,11 @@ function normalizeTimeGeography(fc: any, outputIndex: number): FeatureCollection
       delete props[BACKEND_NEIGHBORS_FIELD];
     }
 
-    // Ensure _timestamp is a number (backend may send it as-is)
-    if (props._timestamp != null && typeof props._timestamp !== 'number') {
-      const parsed = Number(props._timestamp);
-      if (!isNaN(parsed)) props._timestamp = parsed;
+    for (const field of ['_timestamp', '_original_timestamp_ms', '_elapsed_ms']) {
+      if (typeof props[field] === 'string' && props[field].trim()) {
+        const parsed = Number(props[field]);
+        if (Number.isFinite(parsed)) props[field] = parsed;
+      }
     }
 
     // Remap dataset type — backend sends "stay-point" (singular),
@@ -364,6 +365,21 @@ function normalizeSpaceTimePrism(fc: any, outputIndex: number): FeatureCollectio
     );
     props._dataset_type = dsType;
 
+    // Analytical prism geometry is consumed by the dedicated prism renderer.
+    // Preserve parallel time-window arrays, without adding legacy layer metadata.
+    if (props.prism_model || dsType.startsWith('classic-') || dsType === 'network-pna') {
+      if ((dsType === 'network-pna' || dsType === 'classic-ppa') && !Array.isArray(props.windows_sec)) {
+        throw new Error('Prism response is missing time windows.');
+      }
+      if (dsType === 'network-pna' || dsType === 'classic-ppa') {
+        const { type, coordinates } = f.geometry;
+        const count = type === 'Point' ? 1 : type === 'Polygon' ? coordinates[0].length : coordinates.length;
+        if (props.windows_sec.length !== count) {
+          throw new Error('Prism geometry does not match its time windows.');
+        }
+      }
+      return { type: 'Feature' as const, geometry: f.geometry, properties: props };
+    }
     // Inject layer configs based on dataset type
     if (dsType === 'pasta-aggregate-surface') {
       props._layer_config = {

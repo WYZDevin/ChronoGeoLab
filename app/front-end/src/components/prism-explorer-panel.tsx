@@ -2,9 +2,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import {
+  DEFAULT_PRISM_PARAMS,
+  DEFAULT_PRISM_VIEW,
+  updatePrismView,
+  selectPrismResult,
+  setAnchorA,
+  setAnchorB,
   updateParams,
   swapAnchors,
-  clearAnchorB,
+  clearExplorerAnchor,
   pickNewAnchors,
   setComputing,
   setReady,
@@ -27,9 +33,14 @@ import { buildDescriptorForDataset, buildLineSegments, buildPrismSheetPaths } fr
 import { backendApiService } from '@/services/backend-api-service';
 import { normalizeBackendResponse } from '@/services/backend-normalizer';
 import type { FeatureCollection } from '@/interfaces/data-interfaces';
-import type { MapDataset, DeckLayerDescriptor, SelectedAnchor } from '@/interfaces/map-types';
-import { X, ArrowLeftRight, RotateCcw, Crosshair, Hammer } from 'lucide-react';
+import type { MapDataset, DeckLayerDescriptor, PrismAnchorSlot, SelectedAnchor } from '@/interfaces/map-types';
+import { X, ArrowLeftRight, Crosshair, Hammer } from 'lucide-react';
 import { BackendProgress } from './custom-components/backend-progress';
+import { PrismAnchorRow } from './prism-anchor-row';
+import { PrismModelParams, PrismModelPicker, PrismResultControls, type RoadFile } from './prism-model-controls';
+import { isNetworkModel } from '@/interfaces/prism';
+import { prismFrame } from '@/services/prism-geometry';
+import { makePrismResult, prismCamera, prismMapGroup } from '@/services/prism-result';
 
 const SPEED_PRESETS: Record<string, string> = {
   walking: 'Walking (5 km/h)',
@@ -42,7 +53,7 @@ const SPEED_PRESETS: Record<string, string> = {
 /** Identity of a buildable prism — anchors + params. Used to detect when the
  *  on-screen result has gone stale relative to the current configuration. */
 const prismBuildKey = (a: SelectedAnchor, b: SelectedAnchor, params: PrismParams): string =>
-  `${a.lng},${a.lat},${a.timestamp}|${b.lng},${b.lat},${b.timestamp}|${JSON.stringify(params)}`;
+  JSON.stringify([a, b, params]);
 
 /**
  * Prism Explorer — floating panel for interactive space-time prism exploration.
@@ -56,10 +67,24 @@ export const PrismExplorerPanel: React.FC = () => {
   const mapDatasets = useAppSelector(s => s.map.datasets);
   const activeResearchArea = useAppSelector(selectActiveResearchArea);
   const computeIdRef = useRef(0);
+  const result = useAppSelector(selectPrismResult);
+  const [editing, setEditing] = useState(false);
+  const [roads, setRoads] = useState<RoadFile | null>(null);
+  const builtArea = useRef(activeResearchArea);
+  const originalSettings = useRef<PrismParams>({ ...DEFAULT_PRISM_PARAMS, minActivityMinutes: 5 });
+  const newSettings = useRef<PrismParams>(DEFAULT_PRISM_PARAMS);
+  const analytical = params.prismMode === 'classic' || isNetworkModel(params.prismMode);
+  const budget = anchorA?.timestamp && anchorB?.timestamp ? Math.abs(anchorB.timestamp - anchorA.timestamp) / 1000 : 0;
   const [computeError, setComputeError] = useState<string | null>(null);
   // Key of the anchors/params last built, so we can tell when the on-screen
   // prism is stale. null = nothing built yet (button reads "Start Building").
   const [builtKey, setBuiltKey] = useState<string | null>(null);
+
+  const removePrismResult = useCallback(() => {
+    ownedDatasetIds.forEach(dsId => dispatch(removeDataset(dsId)));
+    if (ownedLayerIds.length) dispatch(removeLayers(ownedLayerIds));
+    dispatch(setOwnedIds({ datasetIds: [], layerIds: [] }));
+  }, [dispatch, ownedDatasetIds, ownedLayerIds]);
 
   // -----------------------------------------------------------------------
   // Compute prism & push results to map store
@@ -71,15 +96,54 @@ export const PrismExplorerPanel: React.FC = () => {
     setComputeError(null);
     dispatch(setComputing());
 
-    // Remove previous explorer layers
-    if (ownedDatasetIds.length) {
-      ownedDatasetIds.forEach(dsId => dispatch(removeDataset(dsId)));
-    }
-    if (ownedLayerIds.length) {
-      dispatch(removeLayers(ownedLayerIds));
-    }
+    removePrismResult();
 
     try {
+      if (analytical) {
+        const [a, b] = anchorA.timestamp <= anchorB.timestamp ? [anchorA, anchorB] : [anchorB, anchorA];
+        if (!budget) throw new Error('Choose two different anchor times.');
+        if (!Number.isInteger(params.timeSlices) || params.timeSlices < 2 || params.timeSlices > 30) {
+          throw new Error('Choose a whole number of time slices between 2 and 30.');
+        }
+        if (a !== anchorA) dispatch(swapAnchors());
+        const network = isNetworkModel(params.prismMode);
+        const calibrate = network && params.speedMode !== 'custom' && params.speedAdjustment === 'auto';
+        const features = calibrate ? calibrationPoints(a, b, mapDatasets) : [];
+        const raw = await backendApiService.executeTool(
+          'space-time-prism', { type: 'FeatureCollection', features }, {
+            _anchorA: a, _anchorB: b, prismMode: params.prismMode,
+            speedMode: params.speedMode, customSpeed: params.customSpeed,
+            minActivityMinutes: params.minActivityMinutes, timeSlices: params.timeSlices,
+            ...(network && params.speedMode !== 'custom' ? {
+              speedAdjustment: params.speedAdjustment, speedFactor: params.speedFactor,
+            } : {}),
+            ...(network && roads ? { roadNetworkData: roads.data } : {}),
+          }, { time: '_timestamp' }, undefined, activeResearchArea ?? undefined,
+        );
+        if (id !== computeIdRef.current) return;
+        if (!raw?.success) throw new Error(raw?.error ?? 'Prism computation failed.');
+        const outputs = normalizeBackendResponse(raw, 'space-time-prism').outputs;
+        const model = makePrismResult(outputs, params, raw.runMeta?.warnings ?? []);
+        if (network) model.settings.roadSource = roads?.name ?? 'OpenStreetMap';
+        const group = prismMapGroup(model, 'prism-explorer-model-' + id);
+        dispatch(addDatasets(group.datasets));
+        dispatch(addLayers(group.layers));
+        dispatch(setOwnedIds({ datasetIds: group.datasets.map(d => d.id), layerIds: group.layers.map(l => l.id) }));
+        dispatch(setAnimationPlaying(false));
+        const { span } = prismFrame(model);
+        const [start, end] = model.anchors;
+        // A short interval on a day-long trajectory can otherwise look like a dot.
+        const focus = end.alt > 2 * span || end.alt - start.alt < .25 * span;
+        const initialView = { ...DEFAULT_PRISM_VIEW, focus };
+        dispatch(updatePrismView(initialView));
+        dispatch(setViewState(prismCamera(model, initialView)));
+        setEditing(false);
+        setBuiltKey(prismBuildKey(a, b, params));
+        builtArea.current = activeResearchArea;
+        dispatch(setReady());
+        return;
+      }
+
       let outputs: FeatureCollection[];
 
       if (params.prismMode === 'pasta') {
@@ -248,16 +312,18 @@ export const PrismExplorerPanel: React.FC = () => {
         }));
       }
 
+      builtArea.current = activeResearchArea;
       setBuiltKey(prismBuildKey(anchorA, anchorB, params));
       dispatch(setReady());
     } catch (err) {
-      console.error('Prism explorer compute error:', err);
       if (id === computeIdRef.current) {
+        console.error('Prism explorer compute error:', err);
+        setBuiltKey(null);
         setComputeError(err instanceof Error ? err.message : 'Computation failed');
         dispatch(setReady());
       }
     }
-  }, [anchorA, anchorB, params, dispatch, ownedDatasetIds, ownedLayerIds, mapDatasets, activeResearchArea]);
+  }, [anchorA, anchorB, params, dispatch, ownedDatasetIds, mapDatasets, activeResearchArea, removePrismResult, analytical, roads, budget]);
 
   // PASTA mode is currently disabled — coerce any persisted Redux state
   // (e.g. a user who last opened the panel on the PASTA branch) back to
@@ -276,27 +342,29 @@ export const PrismExplorerPanel: React.FC = () => {
   // build so the button can prompt a rebuild.
   // -----------------------------------------------------------------------
   const buildKey = anchorA && anchorB ? prismBuildKey(anchorA, anchorB, params) : null;
-  const isStale = buildKey !== null && builtKey !== null && buildKey !== builtKey;
+  const isStale = buildKey !== null && builtKey !== null && (buildKey !== builtKey || builtArea.current !== activeResearchArea);
 
-  // Forget the last build whenever a full anchor pair is no longer set (new
-  // pair, replaced B, explorer reopened) so the next build reads "Start
-  // Building" instead of "Rebuild".
-  useEffect(() => {
-    if (!anchorA || !anchorB) setBuiltKey(null);
-  }, [anchorA, anchorB]);
-
-  // -----------------------------------------------------------------------
-  // Cleanup owned layers when explorer closes
-  // -----------------------------------------------------------------------
   useEffect(() => {
     return () => {
-      // Will fire when component unmounts (explorer closes)
+      // Ignore an in-flight result if the explorer unmounts.
+      computeIdRef.current += 1;
     };
   }, []);
 
+  const resetPrismResult = () => {
+    computeIdRef.current += 1;
+    removePrismResult();
+    setBuiltKey(null);
+    setComputeError(null);
+  };
+
+  const handleClear = (slot: PrismAnchorSlot) => {
+    resetPrismResult();
+    dispatch(clearExplorerAnchor(slot));
+  };
+
   const handleClose = () => {
-    ownedDatasetIds.forEach(dsId => dispatch(removeDataset(dsId)));
-    if (ownedLayerIds.length) dispatch(removeLayers(ownedLayerIds));
+    resetPrismResult();
     dispatch(closeExplorer());
   };
 
@@ -307,6 +375,7 @@ export const PrismExplorerPanel: React.FC = () => {
   // -----------------------------------------------------------------------
   const isSelecting = mode === 'selectingA' || mode === 'selectingB';
   const hasAnchors = !!anchorA && !!anchorB;
+  const showParameters = !result || editing || isStale;
 
   return (
     <div className="h-full flex flex-col bg-white dark:bg-gray-900 overflow-hidden">
@@ -323,26 +392,51 @@ export const PrismExplorerPanel: React.FC = () => {
         </button>
       </div>
 
-      <div className="p-4 space-y-4 flex-1 overflow-y-auto">
+      <div className="shrink-0 px-4 pt-3">
+        <PrismModelPicker mode={params.prismMode} disabled={mode === 'computing'} onChange={prismMode => {
+          resetPrismResult();
+          if (analytical) newSettings.current = params;
+          else originalSettings.current = params;
+          const saved = prismMode === 'road-network-stp' ? originalSettings.current : newSettings.current;
+          dispatch(updateParams({ ...saved, prismMode }));
+        }} />
+      </div>
+      <div className="p-4 space-y-3 flex-1 overflow-y-auto">
         {/* Anchor status */}
         <div className="space-y-2">
           <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
             Anchor Points
           </div>
 
-          <AnchorRow
-            letter="A"
-            color="bg-red-500"
+          <PrismAnchorRow
+            slot="A"
             anchor={anchorA}
-            isActive={mode === 'selectingA'}
+            active={mode === 'selectingA'}
+            onClear={() => handleClear('A')}
           />
-          <AnchorRow
-            letter="B"
-            color="bg-blue-500"
+          <PrismAnchorRow
+            slot="B"
             anchor={anchorB}
-            isActive={mode === 'selectingB'}
+            active={mode === 'selectingB'}
+            onClear={() => handleClear('B')}
           />
 
+          {analytical && [anchorA, anchorB].map((anchor, i) => anchor && (!anchor.timestamp || anchor.manualTime) && (
+            <label key={i} className="block text-xs text-gray-600 dark:text-gray-300">
+              Anchor {i ? 'B' : 'A'} local time
+              <input type="datetime-local" step={1} disabled={mode === 'computing'}
+                className="w-full border rounded p-1 mt-1 dark:bg-gray-800"
+                value={anchor.timestamp ? new Date(anchor.timestamp - new Date(anchor.timestamp).getTimezoneOffset() * 60000).toISOString().slice(0,19) : ''}
+                onChange={e => {
+                  resetPrismResult();
+                  const timestamp = Date.parse(e.target.value) || 0;
+                  dispatch((i ? setAnchorB : setAnchorA)({ ...anchor, timestamp, manualTime: true }));
+                }} />
+            </label>
+          ))}
+          {analytical && anchorA && anchorB && budget > 0 && anchorA.timestamp > anchorB.timestamp && (
+            <p className="text-xs text-gray-500">The earlier anchor will be labeled A when built.</p>
+          )}
           {isSelecting && (
             <div className="flex items-center gap-2 text-xs text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 rounded-lg px-3 py-2">
               <Crosshair className="w-3.5 h-3.5 flex-shrink-0 animate-pulse" />
@@ -355,19 +449,17 @@ export const PrismExplorerPanel: React.FC = () => {
           {hasAnchors && (
             <div className="flex gap-2">
               <button
-                onClick={() => dispatch(swapAnchors())}
+                disabled={mode === 'computing'}
+                onClick={() => { resetPrismResult(); dispatch(swapAnchors()); }}
                 className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded px-2 py-1 cursor-pointer"
               >
                 <ArrowLeftRight className="w-3 h-3" /> Swap
               </button>
               <button
-                onClick={() => dispatch(clearAnchorB())}
-                className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded px-2 py-1 cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" /> Replace B
-              </button>
-              <button
-                onClick={() => dispatch(pickNewAnchors())}
+                onClick={() => {
+                  resetPrismResult();
+                  dispatch(pickNewAnchors());
+                }}
                 className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded px-2 py-1 cursor-pointer"
               >
                 <Crosshair className="w-3 h-3" /> New pair
@@ -379,36 +471,29 @@ export const PrismExplorerPanel: React.FC = () => {
         {/* Divider */}
         {hasAnchors && <hr className="border-gray-200 dark:border-gray-700" />}
 
-        {/* Parameters (visible once both anchors set) */}
-        {hasAnchors && (
+        {result && !isStale && (
+          <button type="button" className="text-xs text-blue-700 dark:text-blue-300 font-medium cursor-pointer"
+            aria-expanded={editing} onClick={() => setEditing(!editing)}>
+            {editing ? 'Hide parameters' : 'Edit parameters'}
+          </button>
+        )}
+        {hasAnchors && showParameters && (
           <div className="space-y-3">
             <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
               Parameters
             </div>
 
-            {/* Prism mode — locked to PPA Road Network while PASTA is
-                disabled. Re-enable the dropdown (drop `disabled` and the
-                PASTA `<option disabled>` flag) when PASTA comes back. */}
-            <label className="block">
-              <span className="text-xs text-gray-600 dark:text-gray-300 mb-1 block">Prism Mode</span>
-              <select
-                value={params.prismMode}
-                onChange={e => dispatch(updateParams({ prismMode: e.target.value }))}
-                disabled
-                className="w-full text-sm border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1.5 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                <option value="road-network-stp">Road-Network Prism (A ↔ B)</option>
-                <option value="pasta" disabled>PASTA – H3 Potential Path Area (disabled)</option>
-              </select>
-            </label>
-
-            {params.prismMode === 'pasta' ? (
+            {analytical ? (
+              <fieldset disabled={mode === 'computing'}>
+                <PrismModelParams params={params} budget={budget} roads={roads}
+                  onRoads={file => { resetPrismResult(); setRoads(file); }} />
+              </fieldset>
+            ) : params.prismMode === 'pasta' ? (
               <PastaParams params={params} dispatch={dispatch} anchorA={anchorA} anchorB={anchorB} />
             ) : (
               <PPARoadNetworkParams
                 params={params}
                 dispatch={dispatch}
-                mapDatasets={mapDatasets}
               />
             )}
           </div>
@@ -416,7 +501,7 @@ export const PrismExplorerPanel: React.FC = () => {
 
         {/* Build trigger — the prism computes only when clicked; it never
             auto-runs. Disabled once a build matches the current config. */}
-        {hasAnchors && mode !== 'computing' && (
+        {hasAnchors && showParameters && mode !== 'computing' && (
           <div className="space-y-1.5">
             {isStale && (
               <p className="text-xs text-amber-600 dark:text-amber-400 text-center">
@@ -425,7 +510,7 @@ export const PrismExplorerPanel: React.FC = () => {
             )}
             <button
               onClick={() => computePrism()}
-              disabled={builtKey !== null && !isStale}
+              disabled={(builtKey !== null && !isStale) || (analytical && (!anchorA.timestamp || !anchorB.timestamp))}
               className="w-full flex items-center justify-center gap-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 dark:disabled:bg-gray-600 disabled:cursor-not-allowed rounded-md px-3 py-2 transition-colors cursor-pointer"
             >
               <Hammer className="w-4 h-4" />
@@ -433,6 +518,8 @@ export const PrismExplorerPanel: React.FC = () => {
             </button>
           </div>
         )}
+
+        {result && <PrismResultControls result={result} />}
 
         {/* Computing indicator */}
         {mode === 'computing' && (
@@ -456,7 +543,7 @@ export const PrismExplorerPanel: React.FC = () => {
 
         {/* Error message */}
         {computeError && (
-          <div className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-lg px-3 py-2">
+          <div role="alert" className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-lg px-3 py-2">
             {computeError}
           </div>
         )}
@@ -476,41 +563,6 @@ function ParamSection({ title, children }: { title: string; children: React.Reac
         {title}
       </div>
       {children}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Anchor row sub-component
-// ---------------------------------------------------------------------------
-
-function AnchorRow({
-  letter,
-  color,
-  anchor,
-  isActive,
-}: {
-  letter: string;
-  color: string;
-  anchor: { label: string; lng: number; lat: number; timestamp: number } | null;
-  isActive: boolean;
-}) {
-  return (
-    <div
-      className={`flex items-center gap-2 text-sm rounded-lg px-2 py-1.5 transition-colors ${
-        isActive
-          ? 'bg-blue-50 dark:bg-blue-900/30 ring-1 ring-blue-400'
-          : 'bg-gray-50 dark:bg-gray-800'
-      }`}
-    >
-      <span
-        className={`w-5 h-5 rounded-full ${color} text-white text-xs flex items-center justify-center font-bold flex-shrink-0`}
-      >
-        {letter}
-      </span>
-      <span className="text-gray-700 dark:text-gray-300 truncate text-xs">
-        {anchor ? anchor.label : isActive ? 'Click on the map...' : 'Not selected'}
-      </span>
     </div>
   );
 }
@@ -674,11 +726,9 @@ function PastaParams({
 function PPARoadNetworkParams({
   params,
   dispatch,
-  mapDatasets,
 }: {
   params: PrismParams;
   dispatch: ReturnType<typeof useAppDispatch>;
-  mapDatasets: Record<string, MapDataset>;
 }) {
   return (
     <>
@@ -784,29 +834,33 @@ function PPARoadNetworkParams({
         </label>
       </ParamSection>
 
-      {/* Road network dataset */}
+      {/* Road network — dataset picker disabled; the network is always
+          auto-downloaded from OSM for the prism extent (roadNetworkDatasetId
+          stays ''). To let users pick a loaded road dataset again, restore the
+          <select> over `mapDatasets` below and re-add the `mapDatasets` prop.
+
+          <label className="block">
+            <span className="text-xs text-gray-600 dark:text-gray-300 mb-1 block">
+              Road Network Dataset
+            </span>
+            <select
+              value={params.roadNetworkDatasetId}
+              onChange={e => dispatch(updateParams({ roadNetworkDatasetId: e.target.value }))}
+            >
+              <option value="">Auto-download from OSM</option>
+              {Object.values(mapDatasets)
+                .filter(ds => !ds.id.startsWith('prism-explorer') && !ds.id.startsWith('shared-axes'))
+                .map(ds => (
+                  <option key={ds.id} value={ds.id}>{ds.label}</option>
+                ))
+              }
+            </select>
+          </label>
+      */}
       <ParamSection title="Road network">
-        <label className="block">
-          <span className="text-xs text-gray-600 dark:text-gray-300 mb-1 block">
-            Road Network Dataset
-          </span>
-          <select
-            value={params.roadNetworkDatasetId}
-            onChange={e => dispatch(updateParams({ roadNetworkDatasetId: e.target.value }))}
-            className="w-full text-sm border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1.5 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200"
-          >
-            <option value="">Auto-download from OSM</option>
-            {Object.values(mapDatasets)
-              .filter(ds => !ds.id.startsWith('prism-explorer') && !ds.id.startsWith('shared-axes'))
-              .map(ds => (
-                <option key={ds.id} value={ds.id}>{ds.label}</option>
-              ))
-            }
-          </select>
-          <span className="text-xs text-gray-400 mt-0.5 block">
-            Pick a loaded road LineString dataset, or leave empty
-          </span>
-        </label>
+        <span className="text-xs text-gray-400 block">
+          Auto-downloaded from OpenStreetMap for the prism extent.
+        </span>
       </ParamSection>
     </>
   );
@@ -878,6 +932,18 @@ function prismLayerRank(datasetId: string): number {
   if (datasetId.includes('ppa-road-network')) return 2;
   if (datasetId.includes('prism-anchors')) return 4;
   return 3;
+}
+
+// Mixing people, datasets or stays would produce artificial jumps in the
+// speed estimate. The server can fall back to time of day for unlinked picks.
+function calibrationPoints(a: SelectedAnchor, b: SelectedAnchor, datasets: Record<string, MapDataset>) {
+  if (!a.trajectoryId || a.trajectoryId !== b.trajectoryId || a.userId !== b.userId) return [];
+  const source = datasets[a.trajectoryId];
+  if (!source) return [];
+  return source.data.features.filter(f => f.geometry.type === 'Point'
+    && f.properties?._timestamp >= a.timestamp && f.properties?._timestamp <= b.timestamp
+    && (f.properties?._user_id == null ? undefined : String(f.properties._user_id)) === a.userId
+  ).map(f => ({ type: 'Feature', geometry: f.geometry, properties: { _timestamp: f.properties!._timestamp } }));
 }
 
 function buildPrismSourceData(

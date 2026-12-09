@@ -1,0 +1,21 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39760,43.66210]},"properties":{"timestamp":"2025-01-15T23:42:00Z","user_id":"Alice","stay_label":""}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39650,43.66245]},"properties":{"timestamp":"2025-01-15T23:48:00Z","user_id":"Alice","stay_label":"Library"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39647,43.66249]},"properties":{"timestamp":"2025-01-15T23:56:00Z","user_id":"Alice","stay_label":"Library"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39653,43.66250]},"properties":{"timestamp":"2025-01-16T00:02:00Z","user_id":"Alice","stay_label":"Library"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39649,43.66247]},"properties":{"timestamp":"2025-01-16T00:22:00Z","user_id":"Alice","stay_label":"Library"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39652,43.66246]},"properties":{"timestamp":"2025-01-16T00:30:00Z","user_id":"Alice","stay_label":"Library"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39355,43.66250]},"properties":{"timestamp":"2025-01-16T00:38:00Z","user_id":"Alice","stay_label":""}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39225,43.66300]},"properties":{"timestamp":"2025-01-16T00:44:00Z","user_id":"Alice","stay_label":""}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39800,43.66510]},"properties":{"timestamp":"2025-02-07T23:47:00Z","user_id":"Bob","stay_label":""}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39620,43.66565]},"properties":{"timestamp":"2025-02-07T23:54:00Z","user_id":"Bob","stay_label":"Cafe"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39619,43.66567]},"properties":{"timestamp":"2025-02-08T00:00:00Z","user_id":"Bob","stay_label":"Cafe"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39616,43.66564]},"properties":{"timestamp":"2025-02-08T00:04:00Z","user_id":"Bob","stay_label":"Cafe"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39459,43.66598]},"properties":{"timestamp":"2025-02-08T00:10:00Z","user_id":"Bob","stay_label":""}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39282,43.66641]},"properties":{"timestamp":"2025-02-08T00:20:00Z","user_id":"Bob","stay_label":"Lab"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39278,43.66642]},"properties":{"timestamp":"2025-02-08T00:24:00Z","user_id":"Bob","stay_label":"Lab"}},
+    {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.39095,43.66704]},"properties":{"timestamp":"2025-02-08T00:30:00Z","user_id":"Bob","stay_label":""}}
+  ]
+}

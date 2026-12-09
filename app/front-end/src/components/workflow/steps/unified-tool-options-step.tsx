@@ -214,7 +214,7 @@ const UnifiedToolOptionsStep = () => {
 
         const isSpaceTimePrism = selectedToolId === 'space-time-prism';
         const prismAnalysisMode = options.analysisMode as string | undefined;
-        if (isSpaceTimePrism && prismAnalysisMode === 'interactive' && selectedAnchors.length < 2) {
+        if (isSpaceTimePrism && prismAnalysisMode === 'interactive' && !selectedAnchors.every(Boolean)) {
             alert('Select two map anchors before running an individual prism.');
             return;
         }
@@ -757,7 +757,7 @@ const UnifiedToolOptionsStep = () => {
                     <span>
                         {effectiveExecutionMode === 'backend'
                             ? `${prismAnalysisMode === 'interactive' ? 'Individual prism' : 'PASTA surface'} runs on the backend server`
-                            : `Individual prism uses browser execution · ${selectedAnchors.length}/2 anchors selected`}
+                            : `Individual prism uses browser execution · ${selectedAnchors.filter(Boolean).length}/2 anchors selected`}
                     </span>
                 </div>
             )}

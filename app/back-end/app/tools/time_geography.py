@@ -1,18 +1,19 @@
 import math
+from collections.abc import Iterator
+from typing import Any
 
 import geopandas as gpd
 import numpy as np
 import pandas as pd
 from shapely.geometry import Point
 
-from typing import Any
-
 from app.models import AttributeMapping, TimeGeographyOptions
+
 from ..constants import PROCESSED_HEIGHT_FIELD, PROCESSED_NEIGHBORS_FIELD, PROCESSED_TIME_FIELD
 from .base import BaseTool
 
 
-def _parse_timestamps(gdf: gpd.GeoDataFrame, time_field: str) -> np.ndarray:
+def _parse_timestamps(gdf: gpd.GeoDataFrame, time_field: str, *, utc: bool = False) -> np.ndarray:
     """Parse a column to epoch-milliseconds array.
 
     gdf columns:
@@ -30,21 +31,19 @@ def _parse_timestamps(gdf: gpd.GeoDataFrame, time_field: str) -> np.ndarray:
         sample = float(col.dropna().iloc[0]) if len(col.dropna()) else 0
         if abs(sample) < 1e12:
             # Looks like Unix seconds
-            series = pd.to_datetime(col, unit="s")
+            series = pd.to_datetime(col, unit="s", utc=utc)
         else:
             # Looks like Unix milliseconds
-            series = pd.to_datetime(col, unit="ms")
+            series = pd.to_datetime(col, unit="ms", utc=utc)
     else:
         # String / datetime column — infer per element: real-world exports mix
         # formats within one file (e.g. "11/4/2022 0:07" alongside
         # "2022-09-15 00:02:35"), and bare pd.to_datetime infers the format
         # from the first row only, then raises on the rest.
-        series = pd.to_datetime(col, format="mixed")
+        series = pd.to_datetime(col, format="mixed", utc=utc)
 
-    # Ensure timezone-naive (datetime64[ns]) so .astype(int64) gives nanoseconds
     if hasattr(series.dt, "tz") and series.dt.tz is not None:
         series = series.dt.tz_localize(None)
-
     return series.astype("datetime64[ms]").astype(np.int64).values
 
 
@@ -55,7 +54,54 @@ def _haversine(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
     dphi = math.radians(lat2 - lat1)
     dlam = math.radians(lon2 - lon1)
     a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlam / 2) ** 2
-    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1 - a)))
+
+
+def _stay_windows(
+    fixes: np.ndarray,
+    timestamps: np.ndarray,
+    users: np.ndarray | None,
+    lon: np.ndarray,
+    lat: np.ndarray,
+    labels: np.ndarray | None,
+    opts: TimeGeographyOptions,
+) -> Iterator[tuple[np.ndarray, int]]:
+    """Yield member indices and the fix that determines the end time.
+
+    GPS follows Trackintel's generate_staypoints(method="sliding"). A departure
+    timestamps the previous stay and becomes the first fix of the next window.
+    Labelled runs instead end at their last matching fix.
+    """
+    start = 0
+    for pos in range(1, len(fixes) + 1):
+        first, prev = fixes[start], fixes[pos - 1]
+        if pos == len(fixes) or (users is not None and users[fixes[pos]] != users[prev]):
+            if labels is not None or opts.includeLastStay:
+                yield fixes[start:pos], prev
+        else:
+            curr = fixes[pos]
+            gap = int(timestamps[curr]) - int(timestamps[prev])
+            if labels is not None:
+                if gap <= opts.timeWindow and labels[curr] == labels[first]:
+                    continue
+                yield fixes[start:pos], prev
+            elif gap <= opts.timeWindow:
+                distance = _haversine(lon[first], lat[first], lon[curr], lat[curr])
+                if distance < opts.stayDistanceThreshold:
+                    continue
+                yield fixes[start:pos], curr
+            # A long gap discards the open GPS window, even with includeLastStay.
+        start = pos
+
+
+def _gps_centroid(lon: np.ndarray, lat: np.ndarray) -> tuple[float, float]:
+    """Give each distinct position equal weight and handle the antimeridian."""
+    if len(lon) == 1:
+        return float(lon[0]), float(lat[0])
+    coords = np.unique(np.column_stack((lon, lat)), axis=0)
+    angles = np.deg2rad(coords[:, 0])
+    center = math.atan2(np.sin(angles).mean(), np.cos(angles).mean())
+    return math.degrees(center), float(coords[:, 1].mean())
 
 
 def _optimal_z_height(min_lng: float, max_lng: float, min_lat: float, max_lat: float) -> float:
@@ -105,7 +151,7 @@ class TimeGeographyTool(BaseTool):
 
     @property
     def description(self) -> str:
-        return "Compute space-time prisms and potential path areas"
+        return "Build 3D trajectories, optional ground paths and stay points"
 
     def execute(
         self,
@@ -129,7 +175,9 @@ class TimeGeographyTool(BaseTool):
         if not time_field or time_field not in gdf.columns:
             raise ValueError(f"Time attribute '{time_field}' not found in data")
 
-        timestamps = _parse_timestamps(gdf, time_field)
+        timestamps = _parse_timestamps(gdf, time_field, utc=True)
+        if (timestamps == np.iinfo(np.int64).min).any():
+            raise ValueError(f"Time attribute '{time_field}' contains missing timestamps")
 
         # Optional per-user split: sort so each user's points are contiguous
         # and time-ordered. Without a user column this is a plain
@@ -142,7 +190,7 @@ class TimeGeographyTool(BaseTool):
         else:
             user_field = ""
             user_ids = None
-            order = np.argsort(timestamps)
+            order = np.argsort(timestamps, kind="stable")
         gdf = gdf.iloc[order].reset_index(drop=True)
         timestamps = timestamps[order]
         if user_ids is not None:
@@ -215,6 +263,7 @@ class TimeGeographyTool(BaseTool):
         result[PROCESSED_NEIGHBORS_FIELD] = neighbors
         result["_time_progress"] = time_progress.tolist()
         result["_timestamp"] = display_timestamps.tolist()
+        result["_original_timestamp_ms"] = timestamps.tolist()
         result["_sequence"] = list(range(n))
         result["latitude"] = coords_y.tolist()
         result["longitude"] = coords_x.tolist()
@@ -241,84 +290,69 @@ class TimeGeographyTool(BaseTool):
             ground["_dataset_type"] = "time-geography-trajectory-2d"
             outputs.append(ground)
 
-        # Stay point detection
         if opts.visualizeStay:
             stay_field = opts.stayField.strip()
-
+            labels = None
             if stay_field and stay_field in gdf.columns:
-                # Attribute-based: consecutive rows with same field value = one stay
-                stay_rows = []
-                group_start = 0
-                values = gdf[stay_field].astype(str).values
-
-                for i in range(1, n + 1):
-                    if i == n or values[i] != values[i - 1]:
-                        grp = gdf.iloc[group_start:i]
-                        grp_x = coords_x[group_start:i]
-                        grp_y = coords_y[group_start:i]
-                        grp_h = scaled_heights[group_start:i]
-                        grp_tp = time_progress[group_start:i]
-                        grp_ts = display_timestamps[group_start:i]
-
-                        cx, cy = float(grp_x.mean()), float(grp_y.mean())
-                        ch = float(grp_h.mean())
-                        mid_tp = float((grp_tp[0] + grp_tp[-1]) / 2)
-                        mid_ts = float((grp_ts[0] + grp_ts[-1]) / 2)
-                        duration = float((grp_ts[-1] - grp_ts[0]) / 1000)
-
-                        stay_rows.append({
-                            "geometry": Point(cx, cy, ch),
-                            PROCESSED_TIME_FIELD: mid_tp,
-                            PROCESSED_HEIGHT_FIELD: ch,
-                            "_timestamp": mid_ts,
-                            "_dataset_type": "stay-point",
-                            "_is_stay_point": True,
-                            "_stay_id": len(stay_rows),
-                            "_stay_label": values[group_start],
-                            "_stay_duration": duration,
-                            "_stay_point_count": len(grp),
-                            "latitude": cy,
-                            "longitude": cx,
-                        })
-                        group_start = i
-
-                if stay_rows:
-                    stay_gdf = gpd.GeoDataFrame(stay_rows, crs=gdf.crs)
-                    outputs.append(stay_gdf)
+                labels = gdf[stay_field].astype("string").str.strip().fillna("").to_numpy()
+                fixes = np.arange(n)
             else:
-                # Fallback: spatial proximity-based detection
-                stay_threshold = opts.stayDistanceThreshold  # meters
-                time_window = opts.timeWindow  # ms
+                # Deduplicate GPS observations only for detection. Preserve all
+                # input rows, their sequence numbers and links on both paths.
+                observations = pd.DataFrame(
+                    {"user": user_ids, "time": timestamps, "lon": coords_x, "lat": coords_y}
+                )
+                fixes = np.flatnonzero(~observations.duplicated().to_numpy())
+                dropped = n - len(fixes)
+                if dropped:
+                    noun = "fix" if dropped == 1 else "fixes"
+                    result.attrs["warnings"] = [
+                        f"Stay detection ignored {dropped} duplicate GPS {noun}."
+                    ]
 
-                stay_indices = []
-                for i in range(n):
-                    neighbor_count = 0
-                    # Scan backward
-                    for j in range(i - 1, -1, -1):
-                        if display_timestamps[i] - display_timestamps[j] > time_window:
-                            break
-                        dist = _haversine(coords_x[i], coords_y[i], coords_x[j], coords_y[j])
-                        if dist < stay_threshold:
-                            neighbor_count += 1
-                    # Scan forward
-                    for j in range(i + 1, n):
-                        if display_timestamps[j] - display_timestamps[i] > time_window:
-                            break
-                        dist = _haversine(coords_x[i], coords_y[i], coords_x[j], coords_y[j])
-                        if dist < stay_threshold:
-                            neighbor_count += 1
-                    if neighbor_count >= 1:
-                        stay_indices.append(i)
+            stay_rows = []
+            for members, end in _stay_windows(
+                fixes, timestamps, user_ids, coords_x, coords_y, labels, opts
+            ):
+                start = members[0]
+                start_ms, end_ms = int(timestamps[start]), int(timestamps[end])
+                if end_ms - start_ms < opts.minStayMinutes * 60_000:
+                    continue
+                if labels is None:
+                    lon, lat = _gps_centroid(coords_x[members], coords_y[members])
+                else:
+                    if not labels[start]:
+                        continue
+                    lon = float(coords_x[members].mean())
+                    lat = float(coords_y[members].mean())
+                height = float((scaled_heights[start] + scaled_heights[end]) / 2)
+                display_start = int(display_timestamps[start])
+                display_end = int(display_timestamps[end])
+                row = {
+                    "geometry": Point(lon, lat, height),
+                    PROCESSED_TIME_FIELD: (time_progress[start] + time_progress[end]) / 2,
+                    PROCESSED_HEIGHT_FIELD: height,
+                    "_timestamp": (display_start + display_end) / 2,
+                    "_original_timestamp_ms": (start_ms + end_ms) / 2,
+                    "_dataset_type": "stay-point",
+                    "_is_stay_point": True,
+                    "_stay_id": len(stay_rows),
+                    "_stay_duration": (end_ms - start_ms) / 1000,
+                    "_stay_start_ms": start_ms,
+                    "_stay_end_ms": end_ms,
+                    "_stay_point_count": len(members),
+                    "latitude": lat,
+                    "longitude": lon,
+                }
+                if labels is not None:
+                    row["_stay_label"] = labels[start]
+                if user_ids is not None:
+                    row["_user_id"] = user_ids[start]
+                if elapsed is not None:
+                    row["_elapsed_ms"] = (int(elapsed[start]) + int(elapsed[end])) / 2
+                stay_rows.append(row)
 
-                if stay_indices:
-                    stay_gdf = gdf.iloc[stay_indices].copy()
-                    stay_gdf = stay_gdf.reset_index(drop=True)
-                    stay_gdf["_dataset_type"] = "stay-point"
-                    stay_gdf[PROCESSED_TIME_FIELD] = [time_progress[i] for i in stay_indices]
-                    stay_gdf[PROCESSED_HEIGHT_FIELD] = [scaled_heights[i] for i in stay_indices]
-                    stay_gdf["_timestamp"] = [display_timestamps[i] for i in stay_indices]
-                    stay_gdf["latitude"] = [coords_y[i] for i in stay_indices]
-                    stay_gdf["longitude"] = [coords_x[i] for i in stay_indices]
-                    outputs.append(stay_gdf)
+            if stay_rows:
+                outputs.append(gpd.GeoDataFrame(stay_rows, crs=gdf.crs))
 
         return outputs

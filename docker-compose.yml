@@ -4,6 +4,15 @@ services:
     image: ${IMAGE_NAMESPACE:-yongzwu}/chronogeolab-backend:${IMAGE_TAG:-latest}
     ports:
       - "8000:8000"
+    environment:
+      CGL_AI_ENABLED: ${CGL_AI_ENABLED:-personal}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
+      CGL_AI_BASE_URL: ${CGL_AI_BASE_URL:-}
+      CGL_AI_MODEL: ${CGL_AI_MODEL:-}
+      CGL_AI_API_KEY: ${CGL_AI_API_KEY:-}
+      CGL_AI_ACCESS_TOKEN: ${CGL_AI_ACCESS_TOKEN:-}
+      CGL_AI_ORIGINS: ${CGL_AI_ORIGINS:-}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]

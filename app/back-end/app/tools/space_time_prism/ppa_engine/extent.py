@@ -36,10 +36,8 @@ logger = logging.getLogger(__name__)
 # Auto-download area cap (handbook §25). These bound how much OSM road data an
 # interactive prism will pull *and build into a graph* per request — too large
 # and the Overpass download + graph build + per-edge math grind for minutes.
-# When the reachability extent exceeds the cap, the two-anchor prism downloads
-# only a cap-sized corridor and clips (see network_prism._corridor_bbox_to_area).
-# Faster modes reach farther, so their caps are larger; callers can override via
-# ``options.maxAnalysisAreaKm2`` (e.g. when a local road dataset is loaded).
+# The two-anchor prism rejects requests above the cap before loading OSM roads
+# or building a graph. Callers can specify a finite ``options.maxAnalysisAreaKm2``.
 # Faster modes reach much farther in the same time budget, so their caps are
 # larger. Vehicle modes (driving/transit) download only the through-road network
 # (see road_network._DOWNLOAD_HIGHWAYS), so a large extent is still a modest
@@ -236,7 +234,7 @@ def is_extent_too_large(
     """
     cap = (
         float(cap_override_km2)
-        if cap_override_km2 is not None and cap_override_km2 > 0
+        if cap_override_km2 is not None and 0 < cap_override_km2 < float("inf")
         else MAX_ANALYSIS_AREA_KM2.get(mode, MAX_ANALYSIS_AREA_KM2["walking"])
     )
     area = extent_area_km2(bbox)

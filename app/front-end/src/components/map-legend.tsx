@@ -1,5 +1,5 @@
 import { useAppDispatch, useAppSelector } from '@/stores/store';
-import { updateLayer } from '@/stores/map-slice';
+import { toggleTrajectoryUser, updateLayer } from '@/stores/map-slice';
 import { startExplorer } from '@/stores/prism-explorer-slice';
 import {
   selectResearchAreaSources,
@@ -135,7 +135,8 @@ const TrajectoryLegendEntry: React.FC<{
   layer: DeckLayerDescriptor;
   dataset: MapDataset | undefined;
   onToggleVisible: () => void;
-}> = ({ layer, dataset, onToggleVisible }) => {
+  onToggleUser: (userId: string) => void;
+}> = ({ layer, dataset, onToggleVisible, onToggleUser }) => {
   const layerColor = `rgb(${layer.color[0]}, ${layer.color[1]}, ${layer.color[2]})`;
 
   const users = useMemo(() => {
@@ -211,23 +212,36 @@ const TrajectoryLegendEntry: React.FC<{
             />
           )}
           <div className="max-h-40 overflow-y-auto">
-            {shown.map(u => (
-              <div
-                key={u.id}
-                className="flex items-center gap-2 px-1 py-1 rounded hover:bg-gray-50 dark:hover:bg-gray-800"
-              >
+            {shown.map(u => {
+              const hidden = layer.hiddenUserIds?.includes(u.id) ?? false;
+              return (
                 <div
-                  className="w-3 h-3 rounded-sm border border-gray-300 flex-shrink-0"
-                  style={{ backgroundColor: u.color, opacity: dim }}
-                />
-                <span
-                  className="text-xs text-gray-700 dark:text-gray-300 flex-1 truncate"
-                  style={{ opacity: layer.isVisible ? 1 : 0.5 }}
+                  key={u.id}
+                  className="flex items-center gap-2 px-1 py-1 rounded hover:bg-gray-50 dark:hover:bg-gray-800"
                 >
-                  User {u.id}
-                </span>
-              </div>
-            ))}
+                  <div
+                    className="w-3 h-3 rounded-sm border border-gray-300 flex-shrink-0"
+                    style={{ backgroundColor: u.color, opacity: hidden ? 0.3 : dim }}
+                  />
+                  <span
+                    className="text-xs text-gray-700 dark:text-gray-300 flex-1 truncate"
+                    style={{ opacity: hidden || !layer.isVisible ? 0.5 : 1 }}
+                  >
+                    User {u.id}
+                  </span>
+                  <button
+                    type="button"
+                    className="p-0.5 text-gray-500 hover:text-gray-700 focus-visible:outline focus-visible:outline-blue-500"
+                    aria-label={`Show trajectory for ${u.id}`}
+                    aria-pressed={!hidden}
+                    title={hidden ? `Show ${u.id}` : `Hide ${u.id}`}
+                    onClick={() => onToggleUser(u.id)}
+                  >
+                    {hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              );
+            })}
             {filtered.length > shown.length && (
               <div className="px-1 py-1 text-[10px] text-gray-400">
                 +{filtered.length - shown.length} more — refine the filter
@@ -334,7 +348,7 @@ export const MapLegend: React.FC = () => {
           // per-user legend. Single-trajectory runs (no _user_id) fall through
           // to the normal layer row below.
           if (
-            layer.datasetId === 'time-geography-trajectory' &&
+            layer.datasetId === layer.trajectoryGroupId &&
             datasets[layer.datasetId]?.data.features[0]?.properties?._user_id !== undefined
           ) {
             return (
@@ -342,6 +356,7 @@ export const MapLegend: React.FC = () => {
                 key={layer.id}
                 layer={layer}
                 dataset={datasets[layer.datasetId]}
+                onToggleUser={userId => dispatch(toggleTrajectoryUser({ groupId: layer.datasetId, userId }))}
                 onToggleVisible={() =>
                   dispatch(updateLayer({ id: layer.id, changes: { isVisible: !layer.isVisible } }))
                 }
@@ -462,7 +477,7 @@ export const MapLegend: React.FC = () => {
                   })()}
 
                   {/* Color controls */}
-                  {colorRange ? (
+                  {layer.type === 'prism' ? null : colorRange ? (
                     <GradientRampPicker
                       current={colorRange}
                       onChange={colors =>
@@ -486,7 +501,9 @@ export const MapLegend: React.FC = () => {
 
                   {/* Export — analysis-grade GeoJSON (2D, attribute table only)
                       for use in ArcGIS / Python / QGIS */}
-                  {(() => {
+                  {layer.type === 'prism' ? (
+                    <p className="text-[11px] text-gray-500">Export all time windows in Prism Explorer.</p>
+                  ) : (() => {
                     const dataset = datasets[layer.datasetId];
                     const featureCount = dataset?.data.features.length ?? 0;
                     return (

@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { addDatasets, addLayers, setLayers, clearAll, removeDataset, removeLayers, setViewState, setSliceCount } from '@/stores/map-slice';
-import type { DeckLayerDescriptor, MapDataset } from '@/interfaces/map-types';
+import type { DeckLayerDescriptor, MapDataset, TrajectorySegment } from '@/interfaces/map-types';
 import { AnalysisResult } from '@/services/analysis-engine';
 import { createVisualizationService } from '@/services/visualization-service';
 import { extractAxesContext, createSharedAxes } from '@/utils/axes-utils';
 import { PROCESSED_HEIGHT_FIELD, PROCESSED_TIME_FIELD, COLORS } from '@/utils/constants';
+import { ToolUtils } from '@/tools/tool-utils';
 
 interface DeckAdapterProps {
   result: AnalysisResult | null;
@@ -24,12 +25,53 @@ export const DeckAdapter: React.FC<DeckAdapterProps> = ({
   appendMode = false,
 }) => {
   const dispatch = useAppDispatch();
-  const visualizationService = useMemo(() => createVisualizationService(), []);
   const toolOptions = useAppSelector(s => s.workflow.toolOptions);
 
   useEffect(() => {
     if (!result || !result.success) return;
 
+    const { datasets: newDatasets, layers: orderedLayers, sliceCount: autoSliceCount, view } =
+      prepareVisualization(result, toolOptions, appendMode);
+
+    // Dispatch to Redux
+    if (appendMode) {
+      // Remove old axes before appending new ones
+      dispatch(removeDataset('shared-axes'));
+      dispatch(removeDataset('shared-axes-labels'));
+      dispatch(removeLayers(
+        orderedLayers.filter(l => l.datasetId === 'shared-axes' || l.datasetId === 'shared-axes-labels').map(l => l.id),
+      ));
+      dispatch(addDatasets(newDatasets));
+      dispatch(addLayers(orderedLayers));
+    } else {
+      dispatch(clearAll());
+      dispatch(addDatasets(newDatasets));
+      dispatch(setLayers(orderedLayers));
+    }
+
+    // Set auto-detected slice count (1 slice per hour)
+    if (autoSliceCount > 0) {
+      dispatch(setSliceCount(autoSliceCount));
+    }
+
+    // Auto-center map on new data
+    if (view) dispatch(setViewState(view));
+
+    onVisualizationComplete?.();
+  }, [result, dispatch, toolOptions]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return null; // Logic component, no UI
+};
+
+/** Both the wizard and assistant prepare the same serializable map data.
+ * Assistant runs own their axes so updating them never removes a manual layer. */
+export function prepareVisualization(
+  result: AnalysisResult,
+  toolOptions: Record<string, unknown>,
+  appendMode: boolean,
+  runId?: string,
+) {
+    const visualizationService = createVisualizationService();
     // Get layer configs (existing pipeline)
     const layerConfigs = visualizationService.createLayersFromToolOutput(
       result.toolId,
@@ -38,13 +80,17 @@ export const DeckAdapter: React.FC<DeckAdapterProps> = ({
 
     const newDatasets: MapDataset[] = [];
     const newLayers: DeckLayerDescriptor[] = [];
+    const isTrajectory = result.toolId === 'time-geography';
+    const datasetSuffix = appendMode && (isTrajectory || runId) ? `-${runId ?? ToolUtils.generateId('run')}` : '';
+    const axesSuffix = runId ? `-${runId}` : '';
+    const trajectoryGroupId = `time-geography-trajectory${datasetSuffix}`;
 
     // Process each output FeatureCollection
     result.outputs.forEach((output, index) => {
       const layerConfig = layerConfigs[index];
       const dsType = output.features[0]?.properties?._dataset_type as string || '';
       const datasetId =
-        layerConfig?.config?.dataId || dsType || `${result.toolId}-${Date.now()}-${index}`;
+        (layerConfig?.config?.dataId || dsType || `${result.toolId}-${Date.now()}-${index}`) + datasetSuffix;
       const datasetLabel = dsType || `${result.toolId} Result ${index + 1}`;
 
       // Clean internal properties before storing
@@ -75,6 +121,7 @@ export const DeckAdapter: React.FC<DeckAdapterProps> = ({
       // Build DeckLayerDescriptor — use direct handlers for known dataset types,
       // fall back to generic layer config for legacy tools
       const descriptor = buildDescriptorForDataset(dsType, layerConfig, datasetId, datasetLabel, cleanedOutput);
+      if (isTrajectory) descriptor.trajectoryGroupId = trajectoryGroupId;
       newLayers.push(descriptor);
     });
 
@@ -100,7 +147,7 @@ export const DeckAdapter: React.FC<DeckAdapterProps> = ({
           })),
         };
         newDatasets.push({
-          id: 'shared-axes',
+          id: `shared-axes${axesSuffix}`,
           label: 'Coordinate Axes',
           data: axesClean,
           fieldSummary: [{ name: 'axis_type', type: 'string' }],
@@ -110,9 +157,9 @@ export const DeckAdapter: React.FC<DeckAdapterProps> = ({
         const axisSegments = buildLineSegmentsFromLineStrings(axesClean);
 
         newLayers.push({
-          id: `shared-axes-layer-${Date.now()}`,
+          id: `shared-axes-layer-${runId ?? Date.now()}`,
           type: 'line',
-          datasetId: 'shared-axes',
+          datasetId: `shared-axes${axesSuffix}`,
           label: 'Coordinate Axes',
           isVisible: true,
           opacity: 0.6,
@@ -137,7 +184,7 @@ export const DeckAdapter: React.FC<DeckAdapterProps> = ({
           })),
         };
         newDatasets.push({
-          id: 'shared-axes-labels',
+          id: `shared-axes-labels${axesSuffix}`,
           label: 'Axis Labels',
           data: labelsClean,
           fieldSummary: [
@@ -147,9 +194,9 @@ export const DeckAdapter: React.FC<DeckAdapterProps> = ({
         });
 
         newLayers.push({
-          id: `shared-axes-labels-layer-${Date.now()}`,
+          id: `shared-axes-labels-layer-${runId ?? Date.now()}`,
           type: 'text',
-          datasetId: 'shared-axes-labels',
+          datasetId: `shared-axes-labels${axesSuffix}`,
           label: 'Axis Labels',
           isVisible: true,
           opacity: 1,
@@ -234,41 +281,17 @@ export const DeckAdapter: React.FC<DeckAdapterProps> = ({
       ? [...newLayers].sort((a, b) => prismLayerRank(a.datasetId) - prismLayerRank(b.datasetId))
       : newLayers;
 
-    // Dispatch to Redux
-    if (appendMode) {
-      // Remove old axes before appending new ones
-      dispatch(removeDataset('shared-axes'));
-      dispatch(removeDataset('shared-axes-labels'));
-      dispatch(removeLayers(
-        orderedLayers.filter(l => l.datasetId === 'shared-axes' || l.datasetId === 'shared-axes-labels').map(l => l.id),
-      ));
-      dispatch(addDatasets(newDatasets));
-      dispatch(addLayers(orderedLayers));
-    } else {
-      dispatch(clearAll());
-      dispatch(addDatasets(newDatasets));
-      dispatch(setLayers(orderedLayers));
-    }
-
-    // Set auto-detected slice count (1 slice per hour)
-    if (autoSliceCount > 0) {
-      dispatch(setSliceCount(autoSliceCount));
-    }
-
-    // Auto-center map on new data
-    centerMapOnDatasets(newDatasets, dispatch);
-
-    onVisualizationComplete?.();
-  }, [result, dispatch, visualizationService, toolOptions]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  return null; // Logic component, no UI
-};
+    return {
+      datasets: newDatasets, layers: orderedLayers, sliceCount: autoSliceCount,
+      view: viewForDatasets(newDatasets),
+    };
+}
 
 // ===========================================================================
 // Auto-center map on data bounds
 // ===========================================================================
 
-function centerMapOnDatasets(datasets: MapDataset[], dispatch: any) {
+function viewForDatasets(datasets: MapDataset[]) {
   let minLng = Infinity, maxLng = -Infinity;
   let minLat = Infinity, maxLat = -Infinity;
 
@@ -303,13 +326,13 @@ function centerMapOnDatasets(datasets: MapDataset[], dispatch: any) {
   const hasPrism = datasets.some(ds => ds.id.includes('space-time-prism') || ds.id.includes('prism-trajectory'));
   const zoom = Math.min(18, Math.max(1, Math.floor(Math.log2(360 / maxExtent)) - (hasPrism ? 1 : 0)));
 
-  dispatch(setViewState({
+  return {
     longitude: centerLng,
     latitude: centerLat,
     zoom,
     pitch: hasPrism ? 62 : 45,
     bearing: hasPrism ? -25 : 0,
-  }));
+  };
 }
 
 function prismLayerRank(datasetId: string): number {
@@ -921,11 +944,11 @@ export function buildDescriptorForDataset(
  */
 export function buildLineSegments(
   dataset: GeoJSON.FeatureCollection,
-): { source: [number, number, number]; target: [number, number, number]; properties: Record<string, unknown> }[] {
+): TrajectorySegment[] {
   const points = dataset.features.filter(f => f.geometry?.type === 'Point');
   if (points.length < 2) return [];
 
-  const segments: { source: [number, number, number]; target: [number, number, number]; properties: Record<string, unknown> }[] = [];
+  const segments: TrajectorySegment[] = [];
   for (let i = 0; i < points.length - 1; i++) {
     // Don't connect points that belong to different users — each user is drawn
     // as its own path. (_user_id is undefined for both when no user column is
@@ -940,6 +963,7 @@ export function buildLineSegments(
       source: [cs[0], cs[1], hs as number],
       target: [ct[0], ct[1], ht as number],
       properties: points[i].properties ?? {},
+      endMs: points[i + 1].properties?._timestamp,
     });
   }
   return segments;

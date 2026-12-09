@@ -16,6 +16,7 @@ export interface AnalysisRequest {
   mode?: ExecutionMode;
   /** Optional polygon to clip backend output to (applied on the backend). */
   researchArea?: FeatureCollection;
+  signal?: AbortSignal;
 }
 
 export interface AnalysisResult {
@@ -55,6 +56,11 @@ export class AnalysisEngine {
       if (request.mode === 'backend') {
         let backendData = request.data;
         const backendOptions = { ...request.options };
+
+        if (request.toolId === 'time-geography' && typeof backendOptions.timeWindow === 'number') {
+          // The form uses hours. The API's timeWindow is in milliseconds.
+          backendOptions.timeWindow = Math.round(backendOptions.timeWindow * 3_600_000);
+        }
 
         // STC with env data: join env dataset to trajectory before sending to backend.
         // The full env GeoJSON may be 100+ MB; it is never stored in Redux/React state.
@@ -112,6 +118,7 @@ export class AnalysisEngine {
           request.attributes as Record<string, any> | undefined,
           request.sourceDatasetIds,
           request.researchArea,
+          request.signal,
         );
         if (!raw || !raw.success) {
           return {

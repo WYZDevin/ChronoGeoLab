@@ -5,11 +5,13 @@ from shapely.geometry import LineString
 
 from app.tools.space_time_prism import network_prism as np_mod
 from app.tools.space_time_prism.network_prism import (
+    _anchor_ellipse_bbox,
     _intersect_bbox,
     _research_area_geom,
     _try_auto_download_osm_for_anchors,
 )
 from app.tools.space_time_prism.ppa_engine import make_mode_profile
+from app.tools.space_time_prism.ppa_engine.extent import is_extent_too_large
 
 
 def _area(west, south, east, north):
@@ -75,12 +77,17 @@ def test_download_clips_extent_to_area(monkeypatch):
 
     profile = make_mode_profile("driving")
     warnings: list[str] = []
-    # 1-hour driving budget → huge ellipse; small area bounds the actual fetch.
+    # The unclipped ellipse exceeds the driving cap. The research area fits.
+    anchor_a = {"lng": -72.0, "lat": 41.0}
+    anchor_b = {"lng": -72.01, "lat": 41.01}
+    budget_seconds = 90 * 60
+    extent = _anchor_ellipse_bbox(anchor_a, anchor_b, profile, budget_seconds)
+    assert is_extent_too_large(extent, profile.mode)[0]
     area = _area(-72.05, 40.95, -71.95, 41.05)
     roads = _try_auto_download_osm_for_anchors(
-        profile, 3600.0,
-        anchor_a={"lng": -72.0, "lat": 41.0},
-        anchor_b={"lng": -72.01, "lat": 41.01},
+        profile, budget_seconds,
+        anchor_a=anchor_a,
+        anchor_b=anchor_b,
         warnings=warnings,
         max_area_km2=None,
         research_area=area,
