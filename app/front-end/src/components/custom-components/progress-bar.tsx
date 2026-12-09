@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import store from '@/stores/store';
-import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
 import { useSelector } from 'react-redux';
 import { RootState } from '@/stores/store';
@@ -77,7 +77,8 @@ const ProgressDialog: React.FC = () => {
     >
       <DialogContent className="sm:max-w-md">
         <div className="space-y-4 py-4">
-          <h3 className="text-lg font-medium text-center">Processing Data</h3>
+          <DialogTitle>Processing Data</DialogTitle>
+          <DialogDescription className="sr-only">Wait for the current import to finish.</DialogDescription>
           <div className="space-y-2">
             <div className="flex justify-between items-center">
               <span className="text-sm font-medium">{status}</span>

@@ -1,208 +1,110 @@
-import { useState, useMemo } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
-import { RootState } from '../../stores/store';
-import { selectTool } from '../../stores/workflow-slice';
-import { SimpleTool } from '../../interfaces/simple-tool';
-import { toolRegistry } from '../../utils/tool-registry';
-import { resolveToolCapabilities, ResolvedCapabilities } from '@/services/execution-resolver';
+import { useState } from 'react';
+import { ChevronRight, Clock, Database, Monitor, Search, Server, ServerOff, Upload, X } from 'lucide-react';
+import { useAppDispatch, useAppSelector } from '@/stores/store';
+import { selectTool } from '@/stores/workflow-slice';
+import type { SimpleTool } from '@/interfaces/simple-tool';
+import { toolRegistry } from '@/utils/tool-registry';
+import { resolveToolCapabilities } from '@/services/execution-resolver';
 import { Button } from '@/components/ui/button';
-import { Search, Clock } from 'lucide-react';
+import { IconButton } from '@/components/ui/icon-button';
+import { ToolIcon } from './tool-icon';
 
-const ToolSelector = () => {
-    const dispatch = useDispatch();
-    const history = useSelector((state: RootState) => state.workflow.history);
-    const backendAvailable = useSelector((state: RootState) => state.settings.backendAvailable);
-    const backendTools = useSelector((state: RootState) => state.settings.backendTools);
-    const [searchQuery, setSearchQuery] = useState('');
-    const [selectedCategory, setSelectedCategory] = useState<string>('all');
-
-    // Get recently used tools (unique by tool ID, most recent first)
-    const recentlyUsedTools = useMemo(() => {
-        const uniqueToolIds = new Set<string>();
-        const recentTools: SimpleTool[] = [];
-
-        for (const entry of history) {
-            if (!uniqueToolIds.has(entry.toolId)) {
-                const tool = toolRegistry.getTool(entry.toolId);
-                if (tool) {
-                    uniqueToolIds.add(entry.toolId);
-                    recentTools.push(tool);
-                    if (recentTools.length >= 3) break; // Limit to 3 most recent
-                }
-            }
-        }
-
-        return recentTools;
-    }, [history]);
-
-    const handleToolSelect = (tool: SimpleTool, caps: ResolvedCapabilities) => {
-        if (caps.isDisabled) return;
-        dispatch(selectTool(tool.id));
-    };
-
-    // Filter tools based on search and category
-    const filteredTools = useMemo(() => {
-        let tools = toolRegistry.getAllTools();
-
-        // Filter by category
-        if (selectedCategory !== 'all') {
-            tools = tools.filter(t => t.category === selectedCategory);
-        }
-
-        // Filter by search query
-        if (searchQuery.trim()) {
-            const query = searchQuery.toLowerCase();
-            tools = tools.filter(t =>
-                t.name.toLowerCase().includes(query) ||
-                t.description.toLowerCase().includes(query) ||
-                t.category.toLowerCase().includes(query)
-            );
-        }
-
-        return tools;
-    }, [searchQuery, selectedCategory]);
-
-    const renderToolCard = (tool: SimpleTool) => {
-        const caps = resolveToolCapabilities(tool.id, backendAvailable, backendTools);
-
-        const executionBadge = () => {
-            if (caps.isDisabled) {
-                return <span className="text-xs px-2 py-0.5 rounded bg-red-100 text-red-700">Server offline</span>;
-            }
-            if (caps.canRunFrontend && caps.canRunBackend) {
-                return <span className="text-xs px-2 py-0.5 rounded bg-green-100 text-green-800">Browser & Server</span>;
-            }
-            if (caps.canRunFrontend) {
-                return <span className="text-xs px-2 py-0.5 rounded bg-blue-100 text-blue-800">Browser</span>;
-            }
-            if (caps.canRunBackend) {
-                return <span className="text-xs px-2 py-0.5 rounded bg-orange-100 text-orange-800">Server</span>;
-            }
-            return null;
-        };
-
-        return (
-            <div
-                key={tool.id}
-                className={`bg-white rounded-lg shadow-sm transition-shadow duration-200 p-4 border mb-3 ${
-                    caps.isDisabled
-                        ? 'opacity-50 cursor-not-allowed border-gray-200'
-                        : 'hover:shadow-md cursor-pointer border-gray-200 hover:border-blue-300'
-                }`}
-                onClick={() => handleToolSelect(tool, caps)}
-            >
-                <div className="flex items-start space-x-3">
-                    <span className="text-2xl flex-shrink-0 mt-1">{tool.icon}</span>
-                    <div className="flex-1 min-w-0">
-                        <h3 className="text-sm font-semibold text-gray-800 leading-tight mb-1">{tool.name}</h3>
-                        <p className="text-xs text-gray-600 mb-2 line-clamp-2">{tool.description}</p>
-
-                        <div className="space-y-1">
-                            <div className="flex flex-wrap gap-1">
-                                <span className="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded">
-                                    {tool.category}
-                                </span>
-                                {executionBadge()}
-                            </div>
-
-                            <div className="flex items-center justify-between">
-                                <span className="text-xs text-gray-400">
-                                    {caps.isDisabled ? 'Backend server required' : 'Click to select'}
-                                </span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        );
-    };
-
-    const categories: Array<{ id: string; label: string }> = [
-        { id: 'all', label: 'All Tools' },
-        { id: 'visualization', label: 'Visualization' },
-        { id: 'analysis', label: 'Analysis' },
-        { id: 'processing', label: 'Processing' }
-    ];
-
-    return (
-        <div className="h-full flex flex-col p-4 overflow-auto bg-white">
-            <div className="mb-4 bg-gradient-to-r from-blue-50 to-indigo-50 p-4 rounded-lg border border-blue-100">
-                <h1 className="text-lg font-bold text-gray-800 mb-1">Select Analysis Tool</h1>
-                <p className="text-xs text-gray-600">Choose a tool for your space-time data analysis</p>
-            </div>
-
-            {/* Search Bar */}
-            <div className="mb-4">
-                <div className="relative">
-                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
-                    <input
-                        type="text"
-                        placeholder="Search tools by name or description..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                </div>
-            </div>
-
-            {/* Category Tabs */}
-            <div className="mb-4 flex flex-wrap gap-2">
-                {categories.map(category => (
-                    <button
-                        key={category.id}
-                        onClick={() => setSelectedCategory(category.id)}
-                        className={`
-                            px-3 py-1.5 text-xs font-medium rounded-lg transition-colors
-                            ${selectedCategory === category.id
-                                ? 'bg-blue-600 text-white'
-                                : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                            }
-                        `}
-                    >
-                        {category.label}
-                    </button>
-                ))}
-            </div>
-
-            <div className="flex-1">
-                {/* Recently Used Section */}
-                {recentlyUsedTools.length > 0 && selectedCategory === 'all' && !searchQuery && (
-                    <div className="mb-6">
-                        <h2 className="text-sm font-semibold text-gray-700 mb-3 flex items-center">
-                            <Clock className="w-4 h-4 mr-2 text-purple-600" />
-                            Recently Used
-                        </h2>
-                        <div className="space-y-2">
-                            {recentlyUsedTools.map(renderToolCard)}
-                        </div>
-                    </div>
-                )}
-
-                {/* All Tools Section */}
-                {filteredTools.length > 0 ? (
-                    <div className="space-y-2">
-                        {filteredTools.map(renderToolCard)}
-                    </div>
-                ) : (
-                    <div className="text-center py-8">
-                        <p className="text-gray-500 text-sm">No tools found matching your search.</p>
-                    </div>
-                )}
-            </div>
-
-            <div className="mt-4 pt-4 border-t border-gray-200">
-                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-                    <h3 className="text-xs font-semibold text-blue-800 mb-1">Need Help?</h3>
-                    <p className="text-xs text-blue-600 mb-2">
-                        Each tool requires specific data fields. Ensure your dataset contains the required fields.
-                    </p>
-                    <Button variant="outline" size="sm" className="w-full text-xs border-blue-300 text-blue-700 hover:bg-blue-50">
-                        View Documentation
-                    </Button>
-                </div>
-            </div>
-        </div>
-    );
+const summaries: Record<string, string> = {
+  'time-geography': 'Trace movement over time and identify stays along each path.',
+  stkde: 'Find concentrations of activity across space and time.',
+  'space-time-cube': 'Compare counts or exposure across grid cells and time slices.',
 };
 
-export default ToolSelector; 
+export default function ToolSelector({ onUpload, onSettings, checking }: {
+  onUpload: () => void; onSettings: () => void; checking: boolean;
+}) {
+  const dispatch = useAppDispatch();
+  const history = useAppSelector(state => state.workflow.history);
+  const { backendAvailable, backendTools } = useAppSelector(state => state.settings);
+  const hasData = useAppSelector(state => Object.keys(state.data.dataSources).length > 0);
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('all');
+
+  const tools = toolRegistry.getAllTools();
+  const categories = ['all', ...new Set(tools.map(tool => tool.category))];
+  const query = search.trim().toLowerCase();
+  const filtered = tools.filter(tool =>
+    (category === 'all' || category === tool.category) &&
+    [tool.name, tool.description, tool.category, summaries[tool.id]].some(text => text?.toLowerCase().includes(query)));
+  const recent = query || category !== 'all' ? [] : [...new Set(history.map(entry => entry.toolId))]
+    .flatMap(id => tools.filter(tool => tool.id === id)).slice(0, 3);
+  const remaining = filtered.filter(tool => !recent.includes(tool));
+  const needsServer = tools.some(tool => resolveToolCapabilities(tool.id, backendAvailable, backendTools).isDisabled);
+
+  const row = (tool: SimpleTool) => {
+    const caps = resolveToolCapabilities(tool.id, backendAvailable, backendTools);
+    const location = caps.isDisabled
+      ? checking ? 'Checking server…' : backendAvailable ? 'Unavailable on this server' : 'Server offline'
+      : caps.canRunBackend ? caps.canRunFrontend ? 'Browser or server' : 'Server' : 'Browser';
+    const LocationIcon = caps.isDisabled ? ServerOff : caps.canRunBackend ? Server : Monitor;
+    return (
+      <button key={tool.id} type="button" disabled={caps.isDisabled}
+        onClick={() => dispatch(selectTool(tool.id))}
+        className="group flex w-full items-start gap-3 px-4 py-4 text-left transition-colors enabled:hover:bg-accent disabled:cursor-not-allowed focus-visible:-outline-offset-2">
+        <span className="grid size-9 shrink-0 place-items-center rounded-md bg-accent text-primary-hover group-disabled:bg-muted group-disabled:text-muted-foreground">
+          <ToolIcon id={tool.id} className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-foreground group-enabled:group-hover:text-primary-hover">{tool.name}</span>
+          <span className="mt-1 block text-label text-muted-foreground">{summaries[tool.id] ?? tool.description}</span>
+          <span className={`mt-2 flex items-center gap-1.5 text-xs ${caps.isDisabled ? 'text-warning' : 'text-muted-foreground'}`}>
+            <LocationIcon className="size-3.5" /> {location}
+          </span>
+        </span>
+        {!caps.isDisabled && <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+      </button>
+    );
+  };
+
+  return (
+    <>
+      <div className="panel-body">
+        <div className="space-y-3 border-b p-4">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
+            <input className="field w-full pr-10 pl-9" aria-label="Search tools" placeholder="Search tools"
+              value={search} onChange={e => setSearch(e.target.value)} />
+            {search && <IconButton title="Clear search" className="absolute top-0 right-0" onClick={() => setSearch('')}><X /></IconButton>}
+          </div>
+          <div role="group" aria-label="Tool categories" className="flex flex-wrap gap-1">
+            {categories.map(id => (
+              <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}
+                className="min-h-8 rounded-md px-3 text-label font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-accent aria-pressed:text-primary-hover aria-pressed:ring-1 aria-pressed:ring-primary/35 aria-pressed:ring-inset">
+                {id === 'all' ? 'All tools' : id[0].toUpperCase() + id.slice(1)}
+              </button>
+            ))}
+          </div>
+        </div>
+        {needsServer && !checking && (
+          <div role="status" className="flex items-center gap-2 bg-warning-surface px-4 py-3 text-xs text-warning">
+            <ServerOff className="size-4 shrink-0" />
+            <span>{backendAvailable ? 'Some tools are unavailable.' : 'GIS backend offline. You can still import data.'}</span>
+            <Button variant="link" size="sm" className="ml-auto px-1 text-xs" onClick={onSettings}>Check connection</Button>
+          </div>
+        )}
+        {recent.length > 0 && <>
+          <h3 className="flex items-center gap-2 bg-sidebar px-4 py-2 text-xs font-semibold"><Clock className="size-4" /> Recently used</h3>
+          <div className="divide-y">{recent.map(row)}</div>
+          {remaining.length > 0 && <h3 className="bg-sidebar px-4 py-2 text-xs font-semibold">Other tools</h3>}
+        </>}
+        {remaining.length > 0 && <div className="divide-y border-b">{remaining.map(row)}</div>}
+        {!filtered.length && (
+          <div className="px-4 py-6 text-center">
+            <p role="status" className="text-muted-foreground">No tools match your search.</p>
+            <Button variant="link" onClick={() => { setCategory('all'); setSearch(''); }}>Clear filters</Button>
+          </div>
+        )}
+      </div>
+      <div className="panel-actions">
+        <Button className="w-full" variant={hasData ? 'outline' : 'default'} onClick={onUpload}>
+          {hasData ? <><Database /> Manage data</> : <><Upload /> Add data</>}
+        </Button>
+      </div>
+    </>
+  );
+}

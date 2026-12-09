@@ -14,8 +14,8 @@ interface Props {
   onRefresh: () => void;
 }
 
-const input = 'block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-normal focus:outline-indigo-500';
-const link = 'inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:underline';
+const input = 'field block w-full';
+const link = 'inline-flex items-center gap-1 text-xs font-medium text-primary-hover hover:underline';
 
 export function AIConfiguration({ settings, busy, onChange, onRefresh, focusOpenRouter, onKeyFocused }: Props) {
   const { server, openRouter, personal, apiKey, modelId, accessToken } = settings;
@@ -64,13 +64,13 @@ export function AIConfiguration({ settings, busy, onChange, onRefresh, focusOpen
   }, [focusOpenRouter, busy, expanded, openRouter, personal, blocked, settings, onChange, onKeyFocused]);
 
   return (
-    <section className="rounded-xl border bg-white shadow-sm" aria-label="AI configuration">
-      <div className="flex items-center gap-2 px-4 py-3">
+    <section className="border-b bg-background" aria-label="AI configuration">
+      <div className="flex items-center gap-2 py-2">
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={expanded}
           aria-controls="ai-settings" onClick={() => setExpanded(!expanded)}>
-          <SlidersHorizontal size={16} className="shrink-0 text-indigo-600" />
+          <SlidersHorizontal size={16} className="shrink-0 text-assistant" />
           <span className="shrink-0 font-semibold">AI configuration</span>
-          {model && <span className="truncate text-xs text-slate-500">
+          {model && <span className="truncate text-xs text-muted-foreground">
             {personal ? 'OpenRouter' : 'Server · ' + model.provider}
             {!expanded && ' · ' + model.model}
           </span>}
@@ -81,7 +81,7 @@ export function AIConfiguration({ settings, busy, onChange, onRefresh, focusOpen
           <RefreshCw size={14} />
         </Button>
       </div>
-      <fieldset id="ai-settings" disabled={busy} hidden={!expanded} className="min-w-0 space-y-3 border-t p-4">
+      <fieldset id="ai-settings" disabled={busy} hidden={!expanded} className="min-w-0 space-y-3 pb-4">
         {server && openRouter && <div className="space-y-1">
           <label htmlFor="ai-connection">Connection</label>
           <select id="ai-connection" className={input} value={personal ? 'personal' : 'server'}
@@ -99,15 +99,15 @@ export function AIConfiguration({ settings, busy, onChange, onRefresh, focusOpen
           </div>
           <div className="flex items-center gap-2">
             <input ref={keyInput} id="openrouter-key" type="password" autoComplete="off" spellCheck={false}
-              className={input + ' min-w-0 disabled:bg-slate-50 disabled:text-slate-500'}
+              className={input + ' min-w-0 disabled:bg-muted disabled:text-muted-foreground'}
               disabled={!!blocked || !personal} aria-describedby={blocked ? 'key-guidance' : undefined}
               placeholder={blocked ? 'Key entry unavailable' : personal ? 'sk-or-v1-…' : 'Select My OpenRouter key above'}
               value={personal && !blocked ? apiKey : ''} onChange={e => updateKey(e.target.value)} />
             {(apiKey || storageError) && backend && <Button variant="outline" size="sm" onClick={() => updateKey('')}>Clear key</Button>}
           </div>
           {blocked && <p id="key-guidance" ref={guidance} tabIndex={-1} role="status"
-            className="mt-2 rounded-md bg-amber-50 p-2 text-xs leading-5 text-amber-900">{blocked}</p>}
-          {storageError && <p role="status" className="text-xs text-amber-900">{storageError}</p>}
+            className="mt-2 rounded-md bg-warning-surface p-2 text-xs leading-5 text-warning">{blocked}</p>}
+          {storageError && <p role="status" className="text-xs text-warning">{storageError}</p>}
         </div>
         {personal && !blocked && <>
           <div className="space-y-1">
@@ -119,23 +119,23 @@ export function AIConfiguration({ settings, busy, onChange, onRefresh, focusOpen
             </div>
             <input id="openrouter-model" className={input} type="text" autoComplete="off" spellCheck={false}
               placeholder="provider/model" value={modelId} maxLength={160} onChange={e => update({ modelId: e.target.value })} />
-            <p className="text-xs text-slate-500">Choose a model that supports tool calling.</p>
+            <p className="text-xs text-muted-foreground">Choose a model that supports tool calling.</p>
           </div>
-          <p className="text-xs leading-5 text-slate-600 break-words">
+          <p className="text-xs leading-5 text-muted-foreground break-words">
             Each approved question sends your key through <strong>{backend}</strong> to OpenRouter and may incur charges.
             A complete key is saved on this device. Use Clear key to remove it.
           </p>
         </>}
-        {!personal && server && <p className="break-words text-sm text-slate-600">Server model · {server.model}</p>}
+        {!personal && server && <p className="break-words text-sm text-muted-foreground">Server model · {server.model}</p>}
         {model?.requiresToken && <label className="block space-y-1">
           <span>Assistant access token</span>
           <input className={input} type="password" autoComplete="off" value={accessToken}
             placeholder="Issued by your GIS server" onChange={e => update({ accessToken: e.target.value })} />
         </label>}
-        {issue && !blocked && <p role="status" className="text-xs text-slate-600">{issue}</p>}
+        {issue && !blocked && <p role="status" className="text-xs text-muted-foreground">{issue}</p>}
         {!issue && <Button variant="outline" size="sm" onClick={() => setExpanded(false)}>Done</Button>}
       </fieldset>
-      {!expanded && issue && <p className="px-4 pb-3 text-xs text-amber-800">{issue}</p>}
+      {!expanded && issue && <p className="pb-3 text-xs text-warning">{issue}</p>}
     </section>
   );
 }

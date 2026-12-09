@@ -1,260 +1,129 @@
-import React from 'react';
-import { useDispatch, useSelector } from 'react-redux';
-import { RootState } from '../../stores/store';
-import { updateSettings, resetSettings, toggleDebugMode, toggleAutoSave } from '../../stores/settings-slice';
+import { useState, type ReactNode } from 'react';
+import { CheckCircle2, KeyRound, RefreshCw, RotateCcw, ServerOff } from 'lucide-react';
+import { useAppDispatch, useAppSelector } from '@/stores/store';
+import { updateSettings, resetSettings, toggleDebugMode, toggleAutoSave } from '@/stores/settings-slice';
 import { Button } from '../ui/button';
-import { X, RotateCcw, KeyRound } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
+import { Switch } from '../ui/switch';
+import { NumberField } from '../ui/number-field';
 
 interface SettingsPanelProps {
-    onClose: () => void;
-    onOpenRouter?: () => void;
+  open: boolean;
+  onClose: () => void;
+  onRestoreFocus: (event: Event) => void;
+  onOpenRouter?: () => void;
+  checking: boolean;
+  onRetry: () => void;
 }
 
-const SettingsPanel: React.FC<SettingsPanelProps> = ({ onClose, onOpenRouter }) => {
-    const dispatch = useDispatch();
-    const settings = useSelector((state: RootState) => state.settings);
+function Setting({ id, label, hint, children }: {
+  id: string; label: string; hint: string; children: ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <div>
+        <label htmlFor={id} className="text-label font-medium">{label}</label>
+        <p id={id + '-hint'} className="mt-1 text-xs text-muted-foreground">{hint}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
 
-    const handleReset = () => {
-        if (confirm('Reset all settings to defaults?')) {
-            dispatch(resetSettings());
-        }
-    };
+export default function SettingsPanel({ open, onClose, onRestoreFocus, onOpenRouter, checking, onRetry }: SettingsPanelProps) {
+  const dispatch = useAppDispatch();
+  const settings = useAppSelector(state => state.settings);
+  const { backendAvailable, backendTools } = settings;
+  const [resetCount, setResetCount] = useState(0);
 
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
-            <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[80vh] flex flex-col">
-                {/* Header */}
-                <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
-                    <h2 className="text-xl font-bold text-gray-800">Settings</h2>
-                    <button
-                        onClick={onClose}
-                        className="text-gray-400 hover:text-gray-600 transition-colors"
-                    >
-                        <X className="w-5 h-5" />
-                    </button>
+  return (
+    <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
+      <DialogContent onCloseAutoFocus={onRestoreFocus} className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+        onKeyDown={event => {
+          // Focus can enter the dialog before its document-level Escape listener is active.
+          if (event.key === 'Escape' && !event.defaultPrevented) {
+            event.preventDefault();
+            onClose();
+          }
+        }}>
+        <DialogHeader className="border-b px-6 py-4">
+          <DialogTitle>Settings</DialogTitle>
+          <DialogDescription>Changes apply immediately to this workspace.</DialogDescription>
+        </DialogHeader>
+        <div className="panel-body divide-y px-6">
+          <section className="space-y-4 py-4">
+            <h3 className="font-semibold">Connections</h3>
+            <div className="flex items-center justify-between gap-3">
+              <div role="status">
+                <div className="flex items-center gap-2 text-label font-medium">
+                  {checking ? <RefreshCw className="size-4 animate-spin" /> : backendAvailable
+                    ? <CheckCircle2 className="size-4 text-success" /> : <ServerOff className="size-4 text-warning" />}
+                  {checking ? 'Checking GIS backend…' : backendAvailable ? 'GIS backend connected' : 'GIS backend offline'}
                 </div>
-
-                {/* Content */}
-                <div className="flex-1 overflow-auto p-6">
-                    <section className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-slate-50 p-4">
-                        <div>
-                            <h3 className="font-semibold text-gray-800">AI Assistant</h3>
-                            <p className="text-xs text-gray-600">
-                                {onOpenRouter ? 'Set your personal API key and model.' : 'Close Prism Explorer to configure the assistant.'}
-                            </p>
-                        </div>
-                        <Button size="sm" variant="outline" disabled={!onOpenRouter} onClick={onOpenRouter}>
-                            <KeyRound size={15} /> OpenRouter API key
-                        </Button>
-                    </section>
-                    {/* Visualization Settings */}
-                    <section className="mb-6">
-                        <h3 className="text-lg font-semibold text-gray-700 mb-4 flex items-center">
-                            <span className="w-1 h-5 bg-blue-600 rounded mr-3"></span>
-                            Visualization
-                        </h3>
-
-                        <div className="space-y-4">
-                            {/* Map Style */}
-                            <div className="flex items-center justify-between">
-                                <div className="flex-1">
-                                    <label className="text-sm font-medium text-gray-700">
-                                        Default Map Style
-                                    </label>
-                                    <p className="text-xs text-gray-500 mt-1">
-                                        Base map appearance for new visualizations
-                                    </p>
-                                </div>
-                                <select
-                                    value={settings.defaultMapStyle}
-                                    onChange={(e) =>
-                                        dispatch(
-                                            updateSettings({
-                                                defaultMapStyle: e.target.value as 'light' | 'dark' | 'satellite',
-                                            })
-                                        )
-                                    }
-                                    className="ml-4 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                >
-                                    <option value="light">Light</option>
-                                    <option value="dark">Dark</option>
-                                    <option value="satellite">Satellite</option>
-                                </select>
-                            </div>
-
-                            {/* Color Scheme */}
-                            <div className="flex items-center justify-between">
-                                <div className="flex-1">
-                                    <label className="text-sm font-medium text-gray-700">
-                                        Default Color Scheme
-                                    </label>
-                                    <p className="text-xs text-gray-500 mt-1">
-                                        Color palette for visualizations
-                                    </p>
-                                </div>
-                                <select
-                                    value={settings.defaultColorScheme}
-                                    onChange={(e) =>
-                                        dispatch(updateSettings({ defaultColorScheme: e.target.value }))
-                                    }
-                                    className="ml-4 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                >
-                                    <option value="viridis">Viridis</option>
-                                    <option value="plasma">Plasma</option>
-                                    <option value="inferno">Inferno</option>
-                                    <option value="blues">Blues</option>
-                                    <option value="greens">Greens</option>
-                                    <option value="reds">Reds</option>
-                                </select>
-                            </div>
-                        </div>
-                    </section>
-
-                    {/* Data Management Settings */}
-                    <section className="mb-6">
-                        <h3 className="text-lg font-semibold text-gray-700 mb-4 flex items-center">
-                            <span className="w-1 h-5 bg-green-600 rounded mr-3"></span>
-                            Data Management
-                        </h3>
-
-                        <div className="space-y-4">
-                            {/* Auto-save */}
-                            <div className="flex items-center justify-between">
-                                <div className="flex-1">
-                                    <label className="text-sm font-medium text-gray-700">
-                                        Auto-save
-                                    </label>
-                                    <p className="text-xs text-gray-500 mt-1">
-                                        Automatically save project data to browser storage
-                                    </p>
-                                </div>
-                                <button
-                                    onClick={() => dispatch(toggleAutoSave())}
-                                    className={`
-                                        relative inline-flex h-6 w-11 items-center rounded-full transition-colors
-                                        ${settings.autoSaveEnabled ? 'bg-blue-600' : 'bg-gray-300'}
-                                    `}
-                                >
-                                    <span
-                                        className={`
-                                            inline-block h-4 w-4 transform rounded-full bg-white transition-transform
-                                            ${settings.autoSaveEnabled ? 'translate-x-6' : 'translate-x-1'}
-                                        `}
-                                    />
-                                </button>
-                            </div>
-
-                            {/* Max Dataset Size */}
-                            <div className="flex items-center justify-between">
-                                <div className="flex-1">
-                                    <label className="text-sm font-medium text-gray-700">
-                                        Max Dataset Size (MB)
-                                    </label>
-                                    <p className="text-xs text-gray-500 mt-1">
-                                        Warn when uploading files larger than this size
-                                    </p>
-                                </div>
-                                <input
-                                    type="number"
-                                    min="1"
-                                    max="100"
-                                    value={settings.maxDatasetSizeMB}
-                                    onChange={(e) =>
-                                        dispatch(
-                                            updateSettings({ maxDatasetSizeMB: parseInt(e.target.value) || 10 })
-                                        )
-                                    }
-                                    className="ml-4 w-20 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                                />
-                            </div>
-                        </div>
-                    </section>
-
-                    {/* Advanced Settings */}
-                    <section className="mb-6">
-                        <h3 className="text-lg font-semibold text-gray-700 mb-4 flex items-center">
-                            <span className="w-1 h-5 bg-purple-600 rounded mr-3"></span>
-                            Advanced
-                        </h3>
-
-                        <div className="space-y-4">
-                            {/* Debug Mode */}
-                            <div className="flex items-center justify-between">
-                                <div className="flex-1">
-                                    <label className="text-sm font-medium text-gray-700">
-                                        Debug Mode
-                                    </label>
-                                    <p className="text-xs text-gray-500 mt-1">
-                                        Show detailed console logs and error messages
-                                    </p>
-                                </div>
-                                <button
-                                    onClick={() => dispatch(toggleDebugMode())}
-                                    className={`
-                                        relative inline-flex h-6 w-11 items-center rounded-full transition-colors
-                                        ${settings.debugMode ? 'bg-blue-600' : 'bg-gray-300'}
-                                    `}
-                                >
-                                    <span
-                                        className={`
-                                            inline-block h-4 w-4 transform rounded-full bg-white transition-transform
-                                            ${settings.debugMode ? 'translate-x-6' : 'translate-x-1'}
-                                        `}
-                                    />
-                                </button>
-                            </div>
-
-                            {/* Performance Metrics */}
-                            <div className="flex items-center justify-between">
-                                <div className="flex-1">
-                                    <label className="text-sm font-medium text-gray-700">
-                                        Show Performance Metrics
-                                    </label>
-                                    <p className="text-xs text-gray-500 mt-1">
-                                        Display analysis execution time and memory usage
-                                    </p>
-                                </div>
-                                <button
-                                    onClick={() =>
-                                        dispatch(
-                                            updateSettings({ showPerformanceMetrics: !settings.showPerformanceMetrics })
-                                        )
-                                    }
-                                    className={`
-                                        relative inline-flex h-6 w-11 items-center rounded-full transition-colors
-                                        ${settings.showPerformanceMetrics ? 'bg-blue-600' : 'bg-gray-300'}
-                                    `}
-                                >
-                                    <span
-                                        className={`
-                                            inline-block h-4 w-4 transform rounded-full bg-white transition-transform
-                                            ${settings.showPerformanceMetrics ? 'translate-x-6' : 'translate-x-1'}
-                                        `}
-                                    />
-                                </button>
-                            </div>
-                        </div>
-                    </section>
-                </div>
-
-                {/* Footer */}
-                <div className="flex items-center justify-between px-6 py-4 border-t border-gray-200">
-                    <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={handleReset}
-                        className="flex items-center space-x-2"
-                    >
-                        <RotateCcw className="w-4 h-4" />
-                        <span>Reset to Defaults</span>
-                    </Button>
-                    <Button variant="default" size="sm" onClick={onClose}>
-                        Close
-                    </Button>
-                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {backendAvailable ? backendTools.length + ' server tools available.' : 'Check the server and your network connection.'}
+                </p>
+              </div>
+              <Button variant="outline" size="sm" disabled={checking} onClick={onRetry}><RefreshCw /> Check again</Button>
             </div>
+            <Setting id="open-key" label="AI Assistant" hint={onOpenRouter ? 'Set your personal API key and model.' : 'Close Prism Explorer to configure the assistant.'}>
+              <Button id="open-key" size="sm" variant="outline" disabled={!onOpenRouter} onClick={onOpenRouter} aria-label="OpenRouter API key">
+                <KeyRound /> OpenRouter API key
+              </Button>
+            </Setting>
+          </section>
+          <section className="space-y-4 py-4">
+            <h3 className="font-semibold">Visualization</h3>
+            <Setting id="map-style" label="Default Map Style" hint="Change the basemap without changing layer colors.">
+              <select id="map-style" className="field w-32" value={settings.defaultMapStyle}
+                onChange={e => dispatch(updateSettings({ defaultMapStyle: e.target.value as typeof settings.defaultMapStyle }))}>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+                <option value="satellite">Satellite</option>
+              </select>
+            </Setting>
+            <Setting id="color-scheme" label="Default Color Scheme" hint="Choose a palette for new visualizations.">
+              <select id="color-scheme" className="field w-32" value={settings.defaultColorScheme}
+                onChange={e => dispatch(updateSettings({ defaultColorScheme: e.target.value }))}>
+                {['Viridis', 'Plasma', 'Inferno', 'Blues', 'Greens', 'Reds'].map(name =>
+                  <option key={name} value={name.toLowerCase()}>{name}</option>)}
+              </select>
+            </Setting>
+          </section>
+          <section className="space-y-4 py-4">
+            <h3 className="font-semibold">Data Management</h3>
+            <Setting id="auto-save" label="Auto-save" hint="Save project data to browser storage.">
+              <Switch id="auto-save" checked={settings.autoSaveEnabled} onCheckedChange={() => dispatch(toggleAutoSave())} />
+            </Setting>
+            <Setting id="max-dataset" label="Max Dataset Size (MB)" hint="Warn when an upload exceeds this size.">
+              <div className="max-w-40 text-right">
+                <NumberField key={resetCount} id="max-dataset" aria-describedby="max-dataset-hint" className="w-24" min={1} max={100}
+                  value={settings.maxDatasetSizeMB} onValueChange={maxDatasetSizeMB => dispatch(updateSettings({ maxDatasetSizeMB }))} />
+              </div>
+            </Setting>
+          </section>
+          <section className="space-y-4 py-4">
+            <h3 className="font-semibold">Advanced</h3>
+            <Setting id="debug" label="Debug Mode" hint="Show detailed console logs and error messages.">
+              <Switch id="debug" checked={settings.debugMode} onCheckedChange={() => dispatch(toggleDebugMode())} />
+            </Setting>
+            <Setting id="metrics" label="Show Performance Metrics" hint="Display execution time and memory usage.">
+              <Switch id="metrics" checked={settings.showPerformanceMetrics}
+                onCheckedChange={checked => dispatch(updateSettings({ showPerformanceMetrics: checked }))} />
+            </Setting>
+          </section>
         </div>
-    );
-};
-
-export default SettingsPanel;
+        <div className="panel-actions justify-between px-6">
+          <Button variant="outline" size="sm" onClick={() => {
+            if (confirm('Reset all settings to defaults?')) {
+              dispatch(resetSettings());
+              setResetCount(count => count + 1);
+              onRetry();
+            }
+          }}><RotateCcw /> Reset to Defaults</Button>
+          <Button size="sm" onClick={onClose}>Done</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -1,3 +1,4 @@
+import { Button } from './ui/button';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { setViewState, setMapStyle, pushAnchor, clearAnchors, clearSelectedAnchor, setAnimationProgress, setAnimationPlaying } from '@/stores/map-slice';
@@ -10,12 +11,13 @@ import { ScatterplotLayer, LineLayer, GeoJsonLayer } from '@deck.gl/layers';
 import { WebMercatorViewport } from '@deck.gl/core';
 import type { FeatureCollection, TrajectoryTimeProperties } from '@/interfaces/data-interfaces';
 import type { MapViewState, PrismAnchorPair, PrismAnchorSlot, SelectedAnchor } from '@/interfaces/map-types';
-import { Map } from 'react-map-gl/maplibre';
+import type { RoadWindow } from '@/interfaces/prism';
+import { Map, ScaleControl, type MapRef } from 'react-map-gl/maplibre';
 import DeckGL from '@deck.gl/react';
-import { MapLegend } from './map-legend';
 import { MapControls } from './map-controls';
 import { PrismIllustration } from './prism-illustration';
 import { PrismAnchorLetter, PrismAnchorRow } from './prism-anchor-row';
+import { PrismRoadTooltip } from './prism-road-tooltip';
 import { resolveMapStyleProp, skyGradientClass } from '@/utils/map-styles';
 import { formatAlignedTime } from '@/utils/axes-utils';
 import { PROCESSED_HEIGHT_FIELD } from '@/utils/constants';
@@ -80,11 +82,10 @@ const TOOLTIP_HIDDEN_KEYS = new Set([
   '_interpolated_start',
 ]);
 
-interface HoverInfo {
-  x: number;
-  y: number;
-  properties: Record<string, unknown>;
-}
+type HoverInfo = { x: number; y: number } & (
+  | { properties: Record<string, unknown> }
+  | { roadWindow: RoadWindow; originMs: number }
+);
 
 interface DeckMapViewProps {
   width: number;
@@ -98,6 +99,11 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
   } = useAppSelector(s => s.map);
   const settingsMapStyle = useAppSelector(s => s.settings.defaultMapStyle);
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
+  const mapRef = useRef<MapRef>(null);
+  useEffect(() => {
+    mapRef.current?.resize();
+  }, [width, height]);
+
   const animFrameRef = useRef<number>(0);
   const lastTickRef = useRef<number>(0);
 
@@ -345,6 +351,7 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
     [dispatch],
   );
 
+  const prismOriginMs = drawing?.anchorsPair[0].timestamp;
   const onHover = useCallback((info: { x: number; y: number; object?: unknown }) => {
     if (!info.object) {
       setHoverInfo(null);
@@ -353,6 +360,10 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
 
     // Extract properties from different layer types
     const obj = info.object as Record<string, unknown>;
+    if (prismOriginMs != null && Array.isArray(obj.roadWindow) && obj.roadWindow.length === 5 && obj.roadWindow.every(Number.isFinite)) {
+      setHoverInfo({ x: info.x, y: info.y, roadWindow: obj.roadWindow as RoadWindow, originMs: prismOriginMs });
+      return;
+    }
     let properties: Record<string, unknown> | null = null;
 
     if (obj.properties && typeof obj.properties === 'object') {
@@ -453,7 +464,7 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
     }
 
     setHoverInfo({ x: info.x, y: info.y, properties: filtered });
-  }, []);
+  }, [prismOriginMs]);
 
   // Click handler — routes to explorer or legacy anchors
   const onClick = useCallback((info: { object?: unknown; coordinate?: number[] }) => {
@@ -482,7 +493,7 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
       const stayId = props._stay_id as number | undefined;
       label = stayId != null
         ? `Stay #${stayId}`
-        : timestamp
+        : pinMode && timestamp
           ? `Point at ${new Date(timestamp).toLocaleTimeString()}`
           : `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
     }
@@ -550,43 +561,42 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
         layers={deckLayers}
         controller={{ dragRotate: true }}
       >
-        <Map
-          mapStyle={mapStyleProp}
-          style={{ width, height }}
-          maxPitch={85}
-        />
+        <Map ref={mapRef} mapStyle={mapStyleProp} style={{ width, height }} maxPitch={85}>
+          <ScaleControl position="bottom-left" maxWidth={100} />
+        </Map>
       </DeckGL>
       {(visibleAnchors[0] || visibleAnchors[1]) && (
         <PrismAnchorMarkers anchors={visibleAnchors} viewState={viewState} width={width} height={height} />
       )}
-      <MapControls />
-      <MapLegend />
+      <MapControls width={width} />
       {!result && <PrismIllustration />}
+      <div className="pointer-events-none absolute top-4 left-16 z-10 flex max-w-[min(20rem,calc(100%-19rem))] flex-col gap-2">
       {failed && (
-        <span role="alert" className="absolute bottom-20 left-4 rounded bg-red-50 p-2 text-xs text-red-900 shadow">
+        <span role="alert" className="map-surface bg-danger-surface p-2 text-xs text-destructive">
           Prism rendering failed. Try a smaller time window or export the computed result.
         </span>
       )}
       {drawing?.flatNetwork && (
-        <span className="absolute top-4 left-16 max-w-xs rounded bg-white/90 p-2 text-xs text-gray-700 shadow">
+        <span className="map-surface p-2 text-xs">
           These road slices form only points or lines, so there is no 3D hull to display.
         </span>
       )}
       {drawing?.roadSummary && (
-        <span className="pointer-events-none absolute top-4 right-4 max-w-xs rounded bg-white/95 p-2 text-xs text-gray-700 shadow">
+        <span className="map-surface p-2 text-xs">
           Showing {drawing.roadSummary.shown.toLocaleString()} of {drawing.roadSummary.total.toLocaleString()} road
           segments. Analysis and export use all roads.
         </span>
       )}
       {drawing?.limited && (
-        <span className="absolute bottom-20 left-4 max-w-xs rounded bg-amber-50 p-2 text-xs text-amber-900 shadow">
+        <span className="map-surface bg-warning-surface p-2 text-xs text-warning">
           Dense network · overview simplified for display. Single slices and GeoJSON retain all intervals.
         </span>
       )}
+      </div>
       {!isExplorerActive && !pinMode && (selectedAnchors[0] || selectedAnchors[1]) && (
         <AnchorSelectionBadge anchors={selectedAnchors} />
       )}
-      {hoverInfo && <MapTooltip info={hoverInfo} />}
+      {hoverInfo && <MapTooltip info={hoverInfo} width={width} height={height} />}
     </div>
   );
 };
@@ -595,32 +605,42 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
 // Tooltip component
 // ---------------------------------------------------------------------------
 
-function MapTooltip({ info }: { info: HoverInfo }) {
-  const entries = Object.entries(info.properties);
-  if (entries.length === 0) return null;
+function MapTooltip({ info, width, height }: { info: HoverInfo; width: number; height: number }) {
+  const road = 'roadWindow' in info;
+  const placeLeft = info.x > width / 2;
+  const roadWidth = Math.min(320, width - 16);
+  const roadLeft = placeLeft ? info.x - roadWidth - 12 : info.x + 12;
+  const horizontal = road
+    ? { width: roadWidth, left: Math.max(8, Math.min(width - roadWidth - 8, roadLeft)) }
+    : { maxWidth: Math.min(320, width / 2 - 16), ...(placeLeft ? { right: width - info.x + 12 } : { left: info.x + 12 }) };
 
   return (
     <div
-      className="absolute z-20 pointer-events-none bg-gray-900/90 text-white text-xs rounded-lg shadow-lg px-3 py-2 max-w-xs"
+      role="tooltip"
+      data-testid="map-tooltip"
+      className={`pointer-events-none absolute z-20 px-3 py-2 text-xs ${road ? 'map-surface' : 'rounded-lg bg-gray-900/90 text-white shadow-lg'}`}
       style={{
-        left: info.x + 12,
-        top: info.y + 12,
+        ...horizontal,
+        ...(info.y > height / 2 ? { bottom: height - info.y + 12 } : { top: info.y + 12 }),
+        ...(!road && { maxHeight: height / 2 - 16, overflow: 'hidden' }),
       }}
     >
-      <table className="border-collapse">
-        <tbody>
-          {entries.map(([key, value]) => (
-            <tr key={key}>
-              <td className="pr-3 py-0.5 text-gray-400 font-medium whitespace-nowrap align-top">
-                {formatKey(key)}
-              </td>
-              <td className="py-0.5 text-gray-100 break-all max-w-[180px]">
-                {formatValue(value)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      {road ? <PrismRoadTooltip roadWindow={info.roadWindow} originMs={info.originMs} /> : (
+        <table className="border-collapse">
+          <tbody>
+            {Object.entries(info.properties).map(([key, value]) => (
+              <tr key={key}>
+                <td className="pr-3 py-0.5 text-gray-200 font-medium break-words align-top">
+                  {formatKey(key)}
+                </td>
+                <td className="py-0.5 text-gray-100 break-all max-w-[180px]">
+                  {formatValue(value)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }
@@ -641,8 +661,8 @@ function AnchorSelectionBadge({ anchors }: { anchors: PrismAnchorPair }) {
   };
 
   return (
-    <section aria-label="Prism Anchors" className="absolute top-4 right-4 z-10 bg-white/95 dark:bg-gray-900/95 backdrop-blur-sm rounded-lg shadow-lg border border-blue-300 px-3 py-3 w-60 max-w-[calc(100%-2rem)]">
-      <div className="text-xs font-bold text-blue-700 dark:text-blue-300 mb-2 uppercase tracking-wide">
+    <section aria-label="Prism Anchors" className="map-surface absolute top-[68px] left-16 z-10 w-72 max-w-[calc(100%-5rem)] p-3">
+      <div className="mb-2 text-sm font-semibold text-foreground">
         Prism Anchors
       </div>
       <div className="space-y-1">
@@ -650,13 +670,7 @@ function AnchorSelectionBadge({ anchors }: { anchors: PrismAnchorPair }) {
         <PrismAnchorRow slot="B" anchor={anchorB} active={!!anchorA && !anchorB} onClear={() => dispatch(clearSelectedAnchor('B'))} />
       </div>
       {anchorA && anchorB && (
-        <button
-          type="button"
-          onClick={handleBuildPrism}
-          className="mt-3 w-full rounded-md bg-blue-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
-        >
-          Build Space-Time Prism
-        </button>
+        <Button size="sm" onClick={handleBuildPrism} className="mt-3 w-full">Build Space-Time Prism</Button>
       )}
     </section>
   );
@@ -682,7 +696,7 @@ function PrismAnchorMarkers({ anchors, viewState, width, height }: {
   let offsetA = 0;
   if (a && b && Math.abs(a.y - b.y) < 26) {
     const gap = b.x - a.x;
-    offsetA = Math.max(0, (30 - Math.abs(gap)) / 2) * (gap < 0 ? 1 : -1);
+    offsetA = Math.max(0, (42 - Math.abs(gap)) / 2) * (gap < 0 ? 1 : -1);
   }
 
   const markers: { slot: PrismAnchorSlot; position: typeof a; offset: number }[] = [
@@ -694,7 +708,11 @@ function PrismAnchorMarkers({ anchors, viewState, width, height }: {
       {markers.map(({ slot, position, offset }) => position && (
         <div key={slot} className="absolute" style={{ left: position.x, top: position.y }}>
           {offset !== 0 && (
-            <span aria-hidden="true" className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-800 ring-1 ring-white" />
+            <>
+              <span aria-hidden="true" className="absolute h-px bg-slate-800 ring-1 ring-white"
+                style={{ left: Math.min(0, offset), width: Math.abs(offset) }} />
+              <span aria-hidden="true" className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-800 ring-1 ring-white" />
+            </>
           )}
           <span
             role="img"

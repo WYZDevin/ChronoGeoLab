@@ -181,37 +181,36 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
   if (!active) return null;
   const disabled = !!busy || !analysisTools.length;
   return (
-    <aside aria-label="AI Assistant" className="flex h-full flex-col bg-slate-50 text-sm text-slate-800 accent-indigo-600">
-      <div className="flex items-center justify-between gap-1 sm:gap-4 border-b bg-white px-3 sm:px-5 py-4">
-        <h2 className="flex items-center gap-2 font-semibold text-base text-indigo-950">
-          <Sparkles size={18} className="text-indigo-600" /> AI Assistant
-          <span className="hidden sm:inline rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">Preview</span>
+    <aside aria-label="AI Assistant" className="flex h-full flex-col text-sm text-body">
+      <div className="panel-heading justify-between py-2">
+        <h2 className="flex items-center gap-2">
+          <Sparkles className="size-5 text-assistant" /> AI Assistant
         </h2>
-        <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="mr-2" size={14} /> Analysis tools</Button>
+        <Button variant="ghost" size="sm" onClick={onBack} className="text-label"><ArrowLeft /> Analysis tools</Button>
       </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 sm:px-5 pt-5 pb-14">
+      <div className="panel-body space-y-4 px-4 pb-4">
         {settings ? <AIConfiguration settings={settings} busy={!!busy}
           focusOpenRouter={focusOpenRouter} onKeyFocused={onKeyFocused}
           onChange={next => { setSettings(next); setConsent(false); setError(''); }}
           onRefresh={() => { setRefresh(n => n + 1); setError(''); }} /> :
           <p role="status">Checking model availability…</p>}
-        {!sources.length ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-7 text-center">
-          <Database className="mx-auto mb-3 text-indigo-500" size={26} />
+        {!sources.length ? <div className="bg-background px-3 py-6 text-center">
+          <Database className="mx-auto mb-3 text-assistant" size={26} />
           <h3 className="font-semibold text-base">Add point data to get started</h3>
-          <p className="mt-1 mb-4 text-slate-600">Use a CSV or GeoJSON file with GPS points and timestamps.</p>
+          <p className="mt-1 mb-4 text-muted-foreground">Use a CSV or GeoJSON file with GPS points and timestamps.</p>
           <Button onClick={onUpload}>Open data sources</Button>
         </div> : <label className="block font-medium">
           Analysis dataset
-          <select value={source?.id ?? ''} className="mt-1.5 block h-10 w-full rounded-md border border-slate-300 bg-white px-2 font-normal"
+          <select value={source?.id ?? ''} className="field mt-1.5 block w-full"
             onChange={e => select(e.target.value)}>
             {!source && <option value="">Choose a dataset</option>}
             {sources.map((s, i) => <option key={s.id} value={s.id}>{i + 1}. {s.name} · {s.featureCount.toLocaleString()} points</option>)}
           </select>
         </label>}
-        {!analysisTools.length && <p role="status" className="text-amber-800">Analysis needs the GIS backend. Check Settings for the connection status.</p>}
-        {source && last && <section className="rounded-xl border border-teal-200 bg-teal-50 p-4">
-          <h3 className="flex items-center gap-2 font-semibold text-teal-900"><CheckCircle2 size={16} /> Last map result</h3>
-          <p role="status" className="my-2 font-medium text-teal-950">
+        {!analysisTools.length && <p role="status" className="text-warning">Analysis needs the GIS backend. Check Settings for the connection status.</p>}
+        {source && last && <section className="rounded-md bg-success-surface p-3">
+          <h3 className="flex items-center gap-2 font-semibold text-success"><CheckCircle2 size={16} /> Last map result</h3>
+          <p role="status" className="my-2 font-medium text-foreground">
             {last.summary.gridCells === null
               ? `${last.summary.tracks} ${last.summary.tracks === 1 ? 'track' : 'tracks'} · ${last.summary.points.toLocaleString()} trajectory points`
               : `${last.summary.gridCells.toLocaleString()} cells across time slices`}
@@ -232,32 +231,31 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
           </div>}
         </section>}
         {source && !review && <>
-          {model && <section className="space-y-3 rounded-xl border bg-white p-4 shadow-sm">
+          {model && <section className="space-y-3 border-y py-4">
             <h3 className="font-semibold">{last ? 'Adjust the last run' : 'Describe the map you want'}</h3>
             <textarea aria-label="Analysis question" maxLength={2000} rows={3} disabled={disabled}
-              className="block w-full resize-y rounded-lg border border-slate-300 p-3 text-sm focus:outline-indigo-500"
+              className="field block w-full resize-y p-3"
               placeholder={last ? 'What would you like to change?' : 'Visualize the data in 3D.'}
               value={question} onChange={e => { setQuestion(e.target.value); setConsent(false); }} />
-            {offered.length > 0 ? <p className="text-xs text-slate-600">
+            {offered.length > 0 ? <p className="text-xs text-muted-foreground">
               Available tools · {offered.map(tool => tool.name).join(' · ')}
-            </p> : <p role="status" className="text-xs text-slate-600">No analysis tools are available for this connection.</p>}
-            <details className="text-xs text-slate-600">
+            </p> : <p role="status" className="text-xs text-muted-foreground">No analysis tools are available for this connection.</p>}
+            <details className="text-xs text-muted-foreground">
               <summary className="cursor-pointer">What the model receives</summary>
               <p className="my-2">Your question as written, anonymous column roles and the last confirmed settings. Keep personal details out of the question.</p>
               <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2">
                 {JSON.stringify({ question: question.trim(), fields: fields.map(({ ref, kind, role }) => ({ ref, kind, role })), previous: last?.action ?? null }, null, 2)}
               </pre>
             </details>
-            <label className="flex items-start gap-2 text-xs leading-5 text-slate-700">
+            <label className="flex items-start gap-2 text-xs leading-5 text-body">
               <input type="checkbox" className="mt-1" checked={consent} disabled={disabled || !ready} onChange={e => setConsent(e.target.checked)} />
               <span className="break-words">Send this question and context to {model.model} at {model.provider}. The file and its rows stay out of the model request.</span>
             </label>
             <Button disabled={disabled || !question.trim() || !consent || !ready}
-              onClick={propose}
-              className="bg-indigo-600 hover:bg-indigo-700">Prepare plan</Button>
+              onClick={propose}>Prepare plan</Button>
           </section>}
           {hasTrajectory && <section className="space-y-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Local presets · No model call</h3>
+            <h3 className="text-label font-semibold text-muted-foreground">Local presets · No model call</h3>
             <div className="flex gap-2">
               <Button variant="outline" disabled={disabled} onClick={() => localPlan(false)}>3D path</Button>
               <Button variant="outline" disabled={disabled} onClick={() => localPlan(true)}>Path + stays</Button>
@@ -268,8 +266,8 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
         {review && <PlanReview context={review.context} action={review.action} previous={last?.action}
           busy={disabled} onChange={action => setReview({ ...review, action })} onRun={run}
           onDiscard={() => { setReview(undefined); setError(''); }} />}
-        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800 break-words">{error}</p>}
-        {busy && <div className="sticky bottom-0 flex items-center justify-between gap-2 rounded-lg border bg-white p-3 shadow">
+        {error && <p role="alert" className="rounded-md bg-danger-surface p-3 break-words text-destructive">{error}</p>}
+        {busy && <div className="sticky bottom-0 flex items-center justify-between gap-2 border-t bg-background py-3">
           <span role="status" className="flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> {busy}…</span>
           <Button variant="outline" size="sm" onClick={stop}>Cancel</Button>
         </div>}

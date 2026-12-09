@@ -25,6 +25,9 @@ HTTP API.
 
 ## Rules
 
+- Use English by default for committed content and commit messages, including
+  UI copy, documentation, comments, and examples. Preserve intentional
+  translations, language-specific test cases, and source data.
 - Never import code across the frontend/backend boundary.
 - The API contract (`docs/reference/api.md`) is the boundary: backend output
   changes must ripple through the frontend normalizer, TypeScript interfaces,
@@ -50,6 +53,7 @@ HTTP API.
 | Task / question | Read |
 |---|---|
 | Frontend work (`app/front-end/`) | `app/front-end/AGENTS.md` |
+| UI design, component states, map colors and responsive layout | [DESIGN.md](DESIGN.md) · [Interactive example](design/index.html) |
 | Backend work (`app/back-end/`) | `app/back-end/AGENTS.md` |
 | Adding or updating an analysis tool | `docs/contributing/adding-a-tool.md` |
 | API contract (canonical) | `docs/reference/api.md` |

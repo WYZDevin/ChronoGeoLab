@@ -25,9 +25,9 @@ interface BackendProgressProps {
  */
 export function BackendProgress({
   label = 'Working… the backend is still running',
-  barColor = 'bg-yellow-500',
-  trackColor = 'bg-yellow-200/60',
-  textColor = 'text-yellow-700',
+  barColor = 'bg-primary',
+  trackColor = 'bg-accent',
+  textColor = 'text-muted-foreground',
   className,
 }: BackendProgressProps) {
   const [elapsed, setElapsed] = useState(0);
@@ -42,7 +42,7 @@ export function BackendProgress({
 
   return (
     <div className={className}>
-      <div className={cn('relative h-1.5 w-full overflow-hidden rounded-full', trackColor)}>
+      <div role="progressbar" aria-label={label} className={cn('relative h-1.5 w-full overflow-hidden rounded-full', trackColor)}>
         <div className={cn('animate-indeterminate', barColor)} />
       </div>
       <div className={cn('mt-1.5 flex items-center justify-between text-xs', textColor)}>

@@ -5,12 +5,11 @@ import { setToolOptions, setSelectedDataSource, setFieldMapping, setExecutionMod
 import { selectAllDataSources, DataSource } from '../../../stores/data-slice';
 import { useResolvedCapabilities } from '@/services/execution-resolver';
 import { Button } from '../../ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../ui/card';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../../ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '../../ui/dialog';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '../../ui/tooltip';
 import { DatasetSelector } from '../../dataset-selector';
-import { FeatureCollection } from '../../../interfaces/data-interfaces';
-import { AttributeMapping } from '../../../interfaces/attribute-mapping';
+import type { ToolOptionSchema } from '../../../interfaces/simple-tool';
+import type { AttributeMapping } from '../../../interfaces/attribute-mapping';
 import { extractFieldNames } from '../../../utils/data-utils';
 import { autoDetectFields } from '../../../utils/field-auto-detection';
 import { toolRegistry } from '../../../utils/tool-registry';
@@ -68,10 +67,9 @@ const InfoTooltip = ({ text }: { text: string }) => (
         <TooltipTrigger asChild>
             <button
                 type="button"
-                tabIndex={-1}
                 aria-label="More information"
                 onClick={(e) => e.preventDefault()}
-                className="inline-flex text-gray-400 transition-colors hover:text-gray-600"
+                className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
             >
                 <Info className="w-3.5 h-3.5" />
             </button>
@@ -97,9 +95,17 @@ const groupOptions = <T extends { group?: string }>(options: T[]) => {
     return order.map(group => ({ group, items: byGroup.get(group)! }));
 };
 
-const UnifiedToolOptionsStep = () => {
+function detectTimeMapping(source: DataSource): AttributeMapping {
+    const detected = autoDetectFields(extractFieldNames(source.data));
+    return { time: detected?.time || '', value: '', category: '', id: '' };
+}
+
+const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
+    onUpload: () => void;
+    onSettings: () => void;
+}) => {
     const dispatch = useDispatch();
-    const { selectedToolId, selectedDataSourceId } = useSelector((state: RootState) => state.workflow);
+    const { selectedToolId, selectedDataSourceId, toolOptions: savedOptions, fieldMapping } = useSelector((state: RootState) => state.workflow);
     const selectedTool = selectedToolId ? toolRegistry.getTool(selectedToolId) : null;
     const dataSources = useSelector(selectAllDataSources);
     const selectedDataSource = useSelector((state: RootState) =>
@@ -123,59 +129,19 @@ const UnifiedToolOptionsStep = () => {
         }
     }, [selectedToolId, selectedDataSource]);
 
-    const [options, setOptions] = useState<Record<string, unknown>>({});
-    const [mapping, setMapping] = useState<AttributeMapping>({
-        time: '',
-        value: '',
-        category: '',
-        id: ''
-    });
+    // Reopening Configure from Results should restore the submitted parameters.
+    const [options, setOptions] = useState<Record<string, unknown>>(() => ({
+        ...Object.fromEntries((selectedTool?.getOptionSchema() ?? []).map(opt => [opt.key, opt.defaultValue ?? null])),
+        ...savedOptions,
+    }));
+    const mapping = fieldMapping ?? { time: '', value: '', category: '', id: '' };
+    const [numberErrors, setNumberErrors] = useState<Record<string, string>>({});
 
-    // Initialize options when tool changes
     useEffect(() => {
-        if (selectedToolId) {
-            const toolInstance = toolRegistry.getTool(selectedToolId);
-            const schema = toolInstance?.getOptionSchema() || [];
-
-            // Initialize options with default values
-            const defaultOptions: Record<string, unknown> = {};
-            schema.forEach(opt => {
-                // Type assertion to handle the union type properly
-                defaultOptions[opt.key] = opt.defaultValue ?? null;
-            });
-            setOptions(defaultOptions);
+        if (selectedDataSource && !fieldMapping) {
+            dispatch(setFieldMapping(detectTimeMapping(selectedDataSource)));
         }
-    }, [selectedToolId]); // Only re-run when tool ID changes
-
-    // Extract fields and auto-detect mapping when data source ID changes (not the data object itself)
-    useEffect(() => {
-        if (selectedDataSourceId && selectedDataSource) {
-            try {
-                // Extract field names from data
-                const fieldNames = selectedDataSource.data ? extractFieldNames(selectedDataSource.data) : [];
-
-                // Auto-detect field mapping
-                if (fieldNames.length > 0) {
-                    const detectedMapping = autoDetectFields(fieldNames);
-
-                    if (detectedMapping) {
-                        const newMapping = {
-                            time: detectedMapping.time || '',
-                            value: '',
-                            category: '',
-                            id: ''
-                        };
-                        setMapping(newMapping);
-                        // Update Redux store once
-                        dispatch(setFieldMapping(newMapping));
-                    }
-                }
-            } catch (error) {
-                console.error('Error extracting field names:', error);
-            }
-        }
-    }, [selectedDataSourceId]); // Only depend on ID, not the data object
-
+    }, [selectedDataSource, fieldMapping, dispatch]);
 
     const handleOptionChange = (key: string, value: unknown) => {
         setOptions(prev => ({
@@ -189,11 +155,13 @@ const UnifiedToolOptionsStep = () => {
             ...mapping,
             [fieldType]: value
         };
-        setMapping(newMapping);
         dispatch(setFieldMapping(newMapping));
     };
 
     const handleSelectDataSource = (ds: DataSource) => {
+        if (ds.id !== selectedDataSourceId) {
+            dispatch(setFieldMapping(detectTimeMapping(ds)));
+        }
         dispatch(setSelectedDataSource({
             dataSourceId: ds.id,
             data: ds.data
@@ -202,7 +170,7 @@ const UnifiedToolOptionsStep = () => {
     };
 
     const handleSubmit = () => {
-        if (!selectedDataSourceId) {
+        if (!selectedDataSource) {
             alert('Please select a data source');
             return;
         }
@@ -219,86 +187,85 @@ const UnifiedToolOptionsStep = () => {
             return;
         }
 
-        const nextExecutionMode =
-            isSpaceTimePrism && prismAnalysisMode === 'pasta'
-                ? 'backend'
-                : isSpaceTimePrism && prismAnalysisMode === 'interactive'
-                    ? (caps.canRunBackend ? 'backend' : 'frontend')
-                    : caps.effectivePolicy === 'frontend_only'
-                ? 'frontend'
-                : caps.effectivePolicy === 'backend_only'
-                    ? 'backend'
-                    : executionMode ?? caps.defaultMode;
-
-        if (nextExecutionMode === 'backend' && !caps.canRunBackend) {
+        if (effectiveExecutionMode === 'backend' && !caps.canRunBackend) {
             alert('Backend execution is currently unavailable for this tool.');
             return;
         }
-
-        dispatch(setExecutionMode(nextExecutionMode));
+        dispatch(setExecutionMode(effectiveExecutionMode));
 
         dispatch(setToolOptions(options));
         dispatch(proceedToVisualization());
     };
 
-    const renderOptionInput = (option: any) => { // Generic since ToolOption is not available
+    const renderOptionInput = (option: ToolOptionSchema) => {
         const value = options[option.key] ?? option.defaultValue;
         const stringValue = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
         // Hint shown when an unmet `requires` dependency disables this option
         // (null when the option is enabled).
         const requiresHint = requiresUnmet(option);
+        const inputId = `option-${option.key}`;
+        const label = (
+            <div className="flex items-center gap-1">
+                <label htmlFor={inputId} className="text-label font-medium text-body">{option.label}</label>
+                {option.description && <InfoTooltip text={option.description} />}
+            </div>
+        );
 
         switch (option.type) {
             case 'boolean':
                 return (
-                    <div key={option.key} className={`flex items-center justify-between p-3 border rounded-lg ${requiresHint ? 'opacity-60' : ''}`}>
+                    <div key={option.key} className="flex items-center justify-between gap-3 p-3 py-1">
                         <div>
-                            <label className="flex items-center gap-1.5 text-sm font-medium text-gray-700">
-                                {option.label}
-                                {option.description && <InfoTooltip text={option.description} />}
-                            </label>
+                            {label}
                             {requiresHint ? (
-                                <p className="text-xs text-amber-600 italic mt-0.5">{requiresHint}</p>
+                                <p className="text-xs text-warning mt-0.5">{requiresHint}</p>
                             ) : option.note && (
-                                <p className="text-xs text-gray-400 italic mt-0.5">{option.note}</p>
+                                <p className="text-xs text-muted-foreground mt-0.5">{option.note}</p>
                             )}
                         </div>
                         <input
+                            id={inputId}
                             type="checkbox"
                             checked={Boolean(value) && !requiresHint}
                             disabled={!!requiresHint}
                             onChange={(e) => handleOptionChange(option.key, e.target.checked)}
-                            className="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 rounded focus:ring-blue-500 disabled:cursor-not-allowed"
+                            className="size-4 shrink-0 cursor-pointer disabled:cursor-not-allowed"
                         />
                     </div>
                 );
 
             case 'number': {
-                const numOption = option as any;
                 return (
-                    <div key={option.key} className={`p-3 border rounded-lg ${requiresHint ? 'opacity-60' : ''}`}>
-                        <label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-2">
-                            {option.label}
-                            {option.description && <InfoTooltip text={option.description} />}
-                        </label>
+                    <div key={option.key} className="p-3 pt-1">
+                        {label}
                         {requiresHint && (
-                            <p className="text-xs text-amber-600 italic mb-2 -mt-1">{requiresHint}</p>
+                            <p className="text-xs text-warning mb-2 -mt-1">{requiresHint}</p>
                         )}
                         <input
+                            id={inputId}
                             type="number"
-                            value={Number(value ?? numOption.defaultValue ?? 0)}
+                            value={stringValue}
+                            aria-invalid={!!numberErrors[option.key]}
+                            aria-describedby={numberErrors[option.key] ? inputId + '-error' : undefined}
+                            required
                             disabled={!!requiresHint}
                             onChange={(e) => {
-                                const newValue = parseFloat(e.target.value);
-                                handleOptionChange(option.key, isNaN(newValue) ? 0 : newValue);
+                                const { value, valueAsNumber, validationMessage } = e.currentTarget;
+                                handleOptionChange(option.key, value === '' ? '' : valueAsNumber);
+                                setNumberErrors(prev => ({ ...prev, [option.key]: validationMessage }));
                             }}
-                            className="w-full p-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:bg-gray-100"
-                            min={numOption.min}
-                            max={numOption.max}
-                            step={numOption.step || 1}
+                            className="field w-full"
+                            min={option.min}
+                            max={option.max}
+                            step={option.step ?? 1}
                         />
+                        {!requiresHint && numberErrors[option.key] && (
+                            <p id={inputId + '-error'} className="mt-1 text-xs text-destructive" role="alert">
+                                {numberErrors[option.key]}
+                            </p>
+                        )}
                         {option.key === 'cellSizeMeters' && autoCellSizeMeters != null && (
-                            <p className="text-xs text-blue-600 mt-1">
+                            <p className="text-xs text-primary-hover mt-1">
                                 Auto-detect (0) uses ≈ {autoCellSizeMeters >= 10
                                     ? Math.round(autoCellSizeMeters).toLocaleString()
                                     : autoCellSizeMeters.toFixed(1)} m for this dataset
@@ -310,16 +277,14 @@ const UnifiedToolOptionsStep = () => {
 
             case 'string':
                 return (
-                    <div key={option.key} className="p-3 border rounded-lg">
-                        <label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-2">
-                            {option.label}
-                            {option.description && <InfoTooltip text={option.description} />}
-                        </label>
+                    <div key={option.key} className="p-3 pt-1">
+                        {label}
                         <input
+                            id={inputId}
                             type="text"
-                            value={stringValue || String(option.defaultValue ?? '')}
+                            value={stringValue}
                             onChange={(e) => handleOptionChange(option.key, e.target.value)}
-                            className="w-full p-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                            className="field w-full"
                         />
                     </div>
                 );
@@ -327,34 +292,29 @@ const UnifiedToolOptionsStep = () => {
             case 'datetime':
                 // Native picker: no free-text date parsing, no format ambiguity.
                 return (
-                    <div key={option.key} className="p-3 border rounded-lg">
-                        <label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-2">
-                            {option.label}
-                            {option.description && <InfoTooltip text={option.description} />}
-                        </label>
+                    <div key={option.key} className="p-3 pt-1">
+                        {label}
                         <input
+                            id={inputId}
                             type="datetime-local"
                             value={stringValue}
                             onChange={(e) => handleOptionChange(option.key, e.target.value)}
-                            className="w-full p-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                            className="field w-full"
                         />
                     </div>
                 );
 
             case 'select': {
-                const selectOption = option as any;
                 return (
-                    <div key={option.key} className="p-3 border rounded-lg">
-                        <label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-2">
-                            {option.label}
-                            {option.description && <InfoTooltip text={option.description} />}
-                        </label>
+                    <div key={option.key} className="p-3 pt-1">
+                        {label}
                         <select
-                            value={stringValue || String(selectOption.defaultValue ?? '')}
+                            id={inputId}
+                            value={stringValue}
                             onChange={(e) => handleOptionChange(option.key, e.target.value)}
-                            className="w-full p-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                            className="field w-full"
                         >
-                            {selectOption.options?.map((opt: any) => (
+                            {option.options?.map(opt => (
                                 <option key={opt.value} value={opt.value}>
                                     {opt.label}
                                 </option>
@@ -365,14 +325,11 @@ const UnifiedToolOptionsStep = () => {
             }
 
             case 'dataset': {
-                const datasetOption = option as any;
                 return (
-                    <div key={option.key} className="p-3 border rounded-lg">
-                        <label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-2">
-                            {option.label}
-                            {option.description && <InfoTooltip text={option.description} />}
-                        </label>
+                    <div key={option.key} className="p-3 pt-1">
+                        {label}
                         <DatasetSelector
+                            id={inputId}
                             value={typeof value === 'string' ? value : ''}
                             onChange={(datasetId) => {
                                 handleOptionChange(option.key, datasetId);
@@ -381,60 +338,8 @@ const UnifiedToolOptionsStep = () => {
                                 // resolves data from large-file-cache at run time.
                             }}
                             placeholder={`Select ${option.label.toLowerCase()}...`}
-                            required={datasetOption.required || false}
+                            required={option.required}
                         />
-                    </div>
-                );
-            }
-
-            case 'primary_dataset': {
-                const primaryDatasetOption = option as any;
-                const selectedDataset = dataSources.find(ds => ds.id === value);
-                
-                return (
-                    <div key={option.key} className="space-y-3">
-                        <div className="p-3 border rounded-lg bg-blue-50 border-blue-200">
-                            <label className="flex items-center gap-1.5 text-sm font-medium text-blue-800 mb-2">
-                                {option.label}
-                                {primaryDatasetOption.required && <span className="text-red-500">*</span>}
-                                {option.description && <InfoTooltip text={option.description} />}
-                            </label>
-                            <DatasetSelector
-                                value={typeof value === 'string' ? value : ''}
-                                onChange={(datasetId) => {
-                                    handleOptionChange(option.key, datasetId);
-                                    // Also update the main selected data source
-                                    const dataSource = dataSources.find(ds => ds.id === datasetId);
-                                    if (dataSource) {
-                                        dispatch(setSelectedDataSource({
-                                            dataSourceId: datasetId,
-                                            data: dataSource.data
-                                        }));
-                                    }
-                                }}
-                                placeholder="Select primary data source..."
-                                required={primaryDatasetOption.required || false}
-                                className="text-sm"
-                            />
-                            
-                            {selectedDataset && (
-                                <div className="mt-2 text-xs text-blue-700 flex items-center gap-4">
-                                    <span className="flex items-center gap-1">
-                                        <FileText className="w-3 h-3" />
-                                        {selectedDataset.data.features.length} features
-                                    </span>
-                                </div>
-                            )}
-                        </div>
-                        
-                        {/* Inline field mapping for primary dataset */}
-                        {primaryDatasetOption.enableFieldMapping !== false && 
-                         selectedDataset && 
-                         selectedDataSource && ( // Show attribute mapping if data available
-                            <div className="pl-6 border-l-2 border-blue-200">
-                                {renderFieldMappingForDataset(selectedDataset.data)}
-                            </div>
-                        )}
                     </div>
                 );
             }
@@ -443,7 +348,7 @@ const UnifiedToolOptionsStep = () => {
                 // If sourceDatasetOptionKey is set, read columns from that secondary
                 // dataset by ID. For large files the dataset stub has pre-extracted
                 // fieldNames; for small files we fall back to extractFieldNames(data).
-                const srcKey = (option as any).sourceDatasetOptionKey as string | undefined;
+                const srcKey = option.sourceDatasetOptionKey;
                 let dataFields: string[];
                 if (srcKey) {
                     const srcId = options[srcKey] as string | undefined;
@@ -463,24 +368,22 @@ const UnifiedToolOptionsStep = () => {
                 }
                 const emptyMsg = srcKey ? 'Select an environment dataset first' : 'Select a data source first';
                 return (
-                    <div key={option.key} className={`p-3 border rounded-lg ${requiresHint ? 'opacity-60' : ''}`}>
-                        <label className="flex items-center gap-1.5 text-sm font-medium text-gray-700 mb-2">
-                            {option.label}
-                            {option.description && <InfoTooltip text={option.description} />}
-                        </label>
+                    <div key={option.key} className="p-3 pt-1">
+                        {label}
                         {requiresHint ? (
-                            <p className="text-xs text-amber-600 italic mb-2 -mt-1">{requiresHint}</p>
+                            <p className="text-xs text-warning mb-2 -mt-1">{requiresHint}</p>
                         ) : option.note && (
-                            <p className="text-xs text-gray-400 italic mb-2 -mt-1">{option.note}</p>
+                            <p className="text-xs text-muted-foreground mb-2 -mt-1">{option.note}</p>
                         )}
                         {dataFields.length === 0 ? (
-                            <p className="text-xs text-gray-400 italic">{emptyMsg}</p>
+                            <p className="text-xs text-muted-foreground">{emptyMsg}</p>
                         ) : (
                             <select
+                                id={inputId}
                                 value={stringValue}
                                 disabled={!!requiresHint}
                                 onChange={(e) => handleOptionChange(option.key, e.target.value)}
-                                className="w-full p-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:bg-gray-100"
+                                className="field w-full"
                             >
                                 <option value="">-- None --</option>
                                 {dataFields.map(name => (
@@ -497,76 +400,17 @@ const UnifiedToolOptionsStep = () => {
         }
     };
 
-    const renderFieldMappingForDataset = (data: FeatureCollection) => {
-        const fieldNames = extractFieldNames(data);
-        // SimpleTool doesn't have requiredFields - spatial data comes from geometry
-        const requiredFields: string[] = [];
-        // SimpleTool doesn't have optionalFields - spatial data from GeoJSON geometry
-        const optionalFields: string[] = [];
-
-        return (
-            <div className="space-y-3">
-                <h4 className="text-sm font-medium text-gray-700">Field Mapping</h4>
-                
-                {/* Required Fields */}
-                {requiredFields.map(field => (
-                    <div key={field} className="p-2 bg-white border rounded">
-                        <label className="block text-xs font-medium text-gray-700 mb-1">
-                            {field} <span className="text-red-500">*</span>
-                        </label>
-                        <select
-                            value={mapping[field as keyof AttributeMapping] || ''}
-                            onChange={(e) => handleFieldMappingChange(field as keyof AttributeMapping, e.target.value)}
-                            className="w-full p-1.5 text-xs border border-gray-300 rounded focus:ring-1 focus:ring-blue-500"
-                            required
-                        >
-                            <option value="">Select field...</option>
-                            {fieldNames.map(fieldName => (
-                                <option key={fieldName} value={fieldName}>
-                                    {fieldName}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                ))}
-
-                {/* Optional Fields */}
-                {optionalFields.length > 0 && optionalFields.map(field => (
-                    <div key={field} className="p-2 bg-gray-50 border rounded">
-                        <label className="block text-xs font-medium text-gray-600 mb-1">
-                            {field} <span className="text-gray-400">(optional)</span>
-                        </label>
-                        <select
-                            value={mapping[field as keyof AttributeMapping] || ''}
-                            onChange={(e) => handleFieldMappingChange(field as keyof AttributeMapping, e.target.value)}
-                            className="w-full p-1.5 text-xs border border-gray-300 rounded focus:ring-1 focus:ring-blue-500"
-                        >
-                            <option value="">Select field...</option>
-                            {fieldNames.map(fieldName => (
-                                <option key={fieldName} value={fieldName}>
-                                    {fieldName}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-                ))}
-            </div>
-        );
-    };
-
-
     if (!selectedTool) {
         return (
             <div className="h-full flex flex-col items-center justify-center p-6 text-center">
-                <Settings className="w-12 h-12 text-gray-400 mb-4" />
-                <h3 className="text-lg font-medium text-gray-900 mb-2">No Tool Selected</h3>
-                <p className="text-gray-600">Please select a tool to configure its options.</p>
+                <Settings className="w-12 h-12 text-muted-foreground mb-4" />
+                <h3 className="text-lg font-medium text-foreground mb-2">No Tool Selected</h3>
+                <p className="text-muted-foreground">Please select a tool to configure its options.</p>
             </div>
         );
     }
 
-    const toolInstance = toolRegistry.getTool(selectedTool.id);
-    const rawToolOptions = toolInstance?.getOptionSchema() || [];
+    const rawToolOptions = selectedTool.getOptionSchema();
     const prismAnalysisMode = selectedTool.id === 'space-time-prism'
         ? ((options.analysisMode as string | undefined) ?? 'pasta')
         : null;
@@ -603,59 +447,54 @@ const UnifiedToolOptionsStep = () => {
         })
         : rawToolOptions
     ).filter(visibleWhenSatisfied);
-    const effectiveExecutionMode = selectedTool.id === 'space-time-prism'
-        ? (prismAnalysisMode === 'interactive' ? (caps.canRunBackend ? 'backend' : 'frontend') : 'backend')
-        : (executionMode ?? caps.defaultMode);
+    const effectiveExecutionMode = caps.effectivePolicy === 'hybrid' ? executionMode ?? caps.defaultMode : caps.defaultMode;
+
+    const blocked = caps.isDisabled || (effectiveExecutionMode === 'backend' && !caps.canRunBackend);
+    const invalidNumber = toolOptions.some(option => !requiresUnmet(option) && numberErrors[option.key]);
+    const needsTime = selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && !mapping.time;
 
     return (
         <TooltipProvider delayDuration={200}>
-        <div className="h-full flex flex-col p-6 overflow-auto space-y-6">
-            {/* Header */}
-            <div className="flex items-center gap-3">
-                <span className="text-2xl">{selectedTool.icon}</span>
-                <div>
-                    <h1 className="text-xl font-bold text-gray-800">{selectedTool.name}</h1>
-                    <p className="text-sm text-gray-600">{selectedTool.description}</p>
-                </div>
-            </div>
-
+        <div className="panel-body">
+            <section className="space-y-3 p-4">
+            <h3 className="font-semibold text-foreground">Input data</h3>
+            <Dialog open={dataSourceDialogOpen} onOpenChange={setDataSourceDialogOpen}>
+            <DialogTrigger asChild>
             {/* Data Source — compact inline display with dialog picker */}
             <button
                 type="button"
-                onClick={() => setDataSourceDialogOpen(true)}
                 className={`w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-colors ${
                     selectedDataSource
-                        ? 'bg-blue-50 border-blue-200 hover:bg-blue-100'
-                        : 'bg-gray-50 border-dashed border-gray-300 hover:bg-gray-100'
+                        ? 'bg-accent border-primary/40 hover:border-primary'
+                        : 'bg-sidebar border-dashed border-input hover:bg-accent'
                 }`}
             >
                 <div className={`flex-shrink-0 w-8 h-8 rounded-md flex items-center justify-center ${
-                    selectedDataSource ? 'bg-blue-100 text-blue-600' : 'bg-gray-200 text-gray-500'
+                    selectedDataSource ? 'bg-accent text-primary-hover' : 'bg-muted text-muted-foreground'
                 }`}>
                     <Database className="w-4 h-4" />
                 </div>
                 <div className="flex-1 min-w-0">
                     {selectedDataSource ? (
                         <>
-                            <p className="text-sm font-medium text-gray-900 truncate">
-                                {dataSources.find(ds => ds.id === selectedDataSourceId)?.name || 'Dataset'}
+                            <p className="text-sm font-medium text-foreground truncate">
+                                {selectedDataSource.name}
                             </p>
-                            <p className="text-xs text-blue-600">
-                                {selectedDataSource.data.features.length} features
+                            <p className="text-xs text-primary-hover">
+                                {selectedDataSource.featureCount.toLocaleString()} features
                             </p>
                         </>
                     ) : (
                         <>
-                            <p className="text-sm font-medium text-gray-600">No data source selected</p>
-                            <p className="text-xs text-gray-400">Click to choose a dataset</p>
+                            <p className="text-sm font-medium text-muted-foreground">No data source selected</p>
+                            <p className="text-xs text-muted-foreground">Choose a dataset or import a file</p>
                         </>
                     )}
                 </div>
-                <ChevronRight className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
             </button>
 
-            {/* Data Source Selection Dialog */}
-            <Dialog open={dataSourceDialogOpen} onOpenChange={setDataSourceDialogOpen}>
+            </DialogTrigger>
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>Select Data Source</DialogTitle>
@@ -665,10 +504,13 @@ const UnifiedToolOptionsStep = () => {
                     </DialogHeader>
                     <div className="max-h-[60vh] overflow-y-auto -mx-2 px-2">
                         {dataSources.length === 0 ? (
-                            <div className="text-center py-8 text-gray-500">
+                            <div className="text-center py-8 text-muted-foreground">
                                 <Database className="w-10 h-10 mx-auto mb-3 text-gray-300" />
                                 <p className="text-sm font-medium">No datasets available</p>
-                                <p className="text-xs mt-1">Upload data from the left panel first</p>
+                                <Button className="mt-3" onClick={() => {
+                                    setDataSourceDialogOpen(false);
+                                    onUpload();
+                                }}>Add data</Button>
                             </div>
                         ) : (
                             <div className="space-y-2">
@@ -681,28 +523,28 @@ const UnifiedToolOptionsStep = () => {
                                             onClick={() => handleSelectDataSource(ds)}
                                             className={`w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-colors ${
                                                 isSelected
-                                                    ? 'bg-blue-50 border-blue-300 ring-1 ring-blue-300'
-                                                    : 'bg-white border-gray-200 hover:bg-gray-50'
+                                                    ? 'bg-accent border-primary ring-1 ring-primary/30'
+                                                    : 'bg-background border-border hover:bg-sidebar'
                                             }`}
                                         >
                                             <div className={`flex-shrink-0 w-8 h-8 rounded-md flex items-center justify-center ${
-                                                isSelected ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-500'
+                                                isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
                                             }`}>
                                                 {isSelected ? <Check className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
                                             </div>
                                             <div className="flex-1 min-w-0">
                                                 <p className={`text-sm font-medium truncate ${
-                                                    isSelected ? 'text-blue-900' : 'text-gray-900'
+                                                    isSelected ? 'text-primary-hover' : 'text-foreground'
                                                 }`}>
                                                     {ds.name}
                                                 </p>
-                                                <p className="text-xs text-gray-500">
-                                                    {ds.featureCount} features
-                                                    {ds.createdBy && <span className="ml-2 text-gray-400">via {ds.createdBy}</span>}
+                                                <p className="text-xs text-muted-foreground">
+                                                    {ds.featureCount.toLocaleString()} features
+                                                    {ds.createdBy && <span className="ml-2 text-muted-foreground">via {ds.createdBy}</span>}
                                                 </p>
                                             </div>
                                             {isSelected && (
-                                                <span className="text-xs font-medium text-blue-600 flex-shrink-0">Selected</span>
+                                                <span className="text-xs font-medium text-primary-hover flex-shrink-0">Selected</span>
                                             )}
                                         </button>
                                     );
@@ -714,21 +556,18 @@ const UnifiedToolOptionsStep = () => {
             </Dialog>
 
             {/* Datetime Column Selector — shown when the tool uses time attributes */}
-            {selectedDataSource && selectedTool && toolInstance?.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && (() => {
+            {selectedDataSource && selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && (() => {
                 const fieldNames = extractFieldNames(selectedDataSource.data);
                 return (
-                    <div className="p-3 rounded-lg border border-amber-200 bg-amber-50">
-                        <label className="flex items-center gap-2 text-sm font-medium text-amber-800 mb-2">
+                    <div className="space-y-1.5">
+                        <label htmlFor="datetime-column" className="flex items-center gap-2 text-label font-medium">
                             <Clock className="w-4 h-4" />
                             Datetime Column
                         </label>
-                        <p className="text-xs text-amber-700 mb-2">
-                            Select the column containing date/time values (continuous timestamps).
-                        </p>
-                        <select
+                        <select id="datetime-column"
                             value={mapping.time || ''}
                             onChange={(e) => handleFieldMappingChange('time', e.target.value)}
-                            className="w-full p-2 text-sm border border-amber-300 rounded-lg bg-white focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                            className="field w-full"
                         >
                             <option value="">-- Select datetime column --</option>
                             {fieldNames.map(name => (
@@ -736,7 +575,7 @@ const UnifiedToolOptionsStep = () => {
                             ))}
                         </select>
                         {mapping.time && (
-                            <p className="text-xs text-green-700 mt-1 flex items-center gap-1">
+                            <p className="text-xs text-success flex items-center gap-1">
                                 <Check className="w-3 h-3" />
                                 Using &ldquo;{mapping.time}&rdquo; as the time reference
                             </p>
@@ -745,111 +584,49 @@ const UnifiedToolOptionsStep = () => {
                 );
             })()}
 
-            {selectedTool.id === 'space-time-prism' && (
-                <div className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm ${
-                    effectiveExecutionMode === 'backend'
-                        ? 'bg-orange-50 border-orange-200 text-orange-800'
-                        : 'bg-blue-50 border-blue-200 text-blue-800'
-                }`}>
-                    {effectiveExecutionMode === 'backend'
-                        ? <Server className="w-4 h-4 flex-shrink-0" />
-                        : <Monitor className="w-4 h-4 flex-shrink-0" />}
-                    <span>
-                        {effectiveExecutionMode === 'backend'
-                            ? `${prismAnalysisMode === 'interactive' ? 'Individual prism' : 'PASTA surface'} runs on the backend server`
-                            : `Individual prism uses browser execution · ${selectedAnchors.filter(Boolean).length}/2 anchors selected`}
-                    </span>
+            </section>
+            {caps.effectivePolicy === 'hybrid' && (
+                <section className="space-y-2 border-t p-4">
+                    <h3 className="font-semibold text-foreground">Execution mode</h3>
+                    <div role="group" aria-label="Execution mode" className="flex gap-2">
+                        {caps.canRunFrontend && (
+                            <Button variant="outline" size="sm" aria-pressed={effectiveExecutionMode === 'frontend'}
+                                className="aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-primary-hover"
+                                onClick={() => dispatch(setExecutionMode('frontend'))}><Monitor /> Browser</Button>
+                        )}
+                        {caps.canRunBackend && (
+                            <Button variant="outline" size="sm" aria-pressed={effectiveExecutionMode === 'backend'}
+                                className="aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-primary-hover"
+                                onClick={() => dispatch(setExecutionMode('backend'))}><Server /> Backend Server</Button>
+                        )}
+                    </div>
+                </section>
+            )}
+            {groupOptions(toolOptions).map(({ group, items }) => (
+                <section key={group || '_ungrouped'} className="border-t px-1 pb-2">
+                    <h3 className="px-3 pt-3 pb-1 font-semibold text-foreground">{group || 'Tool options'}</h3>
+                    {items.map(option => renderOptionInput(option))}
+                </section>
+            ))}
+        </div>
+        <div className="panel-actions flex-col items-stretch">
+            {blocked ? (
+                <div role="status" className="flex items-center gap-2 rounded-md bg-warning-surface px-2 text-xs text-warning">
+                    <AlertTriangle className="size-4 shrink-0" /> Server unavailable
+                    <Button size="sm" variant="link" className="ml-auto text-xs" onClick={onSettings}>Check connection</Button>
+                </div>
+            ) : (
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    {effectiveExecutionMode === 'backend' ? <><Server className="size-4" /> Runs on backend server</> :
+                        <><Monitor className="size-4" /> Runs in browser</>}
                 </div>
             )}
-
-            {/* Execution Mode Selector */}
-            {caps.effectivePolicy === 'hybrid' && selectedTool.id !== 'space-time-prism' && (
-                <Card>
-                    <CardHeader className="pb-2">
-                        <CardTitle className="text-base flex items-center gap-2">
-                            <Server className="w-4 h-4" />
-                            Execution Mode
-                        </CardTitle>
-                        <CardDescription>Choose where to run this analysis</CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <div className="flex gap-2">
-                            <button
-                                type="button"
-                                onClick={() => dispatch(setExecutionMode('frontend'))}
-                                className={`flex-1 flex items-center gap-2 p-3 rounded-lg border text-sm font-medium transition-colors ${
-                                    (executionMode ?? caps.defaultMode) === 'frontend'
-                                        ? 'bg-blue-50 border-blue-300 text-blue-800 ring-1 ring-blue-300'
-                                        : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
-                                }`}
-                            >
-                                <Monitor className="w-4 h-4 flex-shrink-0" />
-                                Browser
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => dispatch(setExecutionMode('backend'))}
-                                className={`flex-1 flex items-center gap-2 p-3 rounded-lg border text-sm font-medium transition-colors ${
-                                    (executionMode ?? caps.defaultMode) === 'backend'
-                                        ? 'bg-orange-50 border-orange-300 text-orange-800 ring-1 ring-orange-300'
-                                        : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
-                                }`}
-                            >
-                                <Server className="w-4 h-4 flex-shrink-0" />
-                                Backend Server
-                            </button>
-                        </div>
-                    </CardContent>
-                </Card>
+            {!blocked && (!selectedDataSource || needsTime || invalidNumber) && (
+                <p className="text-xs text-muted-foreground">
+                    {!selectedDataSource ? 'Choose input data to continue.' : needsTime ? 'Choose a datetime column.' : 'Correct the highlighted values.'}
+                </p>
             )}
-
-            {caps.effectivePolicy === 'backend_only' && caps.canRunBackend && (
-                <div className="flex items-center gap-2 px-3 py-2 bg-orange-50 border border-orange-200 rounded-lg text-sm text-orange-800">
-                    <Server className="w-4 h-4 flex-shrink-0" />
-                    Runs on backend server
-                </div>
-            )}
-
-            {caps.effectivePolicy === 'backend_only' && !caps.canRunBackend && (
-                <div className="flex items-center gap-2 px-3 py-2 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
-                    <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-                    Backend server required — currently offline
-                </div>
-            )}
-
-            {/* Tool Options */}
-            {toolOptions.length > 0 && (
-                <Card>
-                    <CardHeader>
-                        <CardTitle className="text-base flex items-center gap-2">
-                            <Settings className="w-4 h-4" />
-                            Tool Options
-                        </CardTitle>
-                        <CardDescription>
-                            Configure tool-specific parameters
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="space-y-5">
-                        {groupOptions(toolOptions).map(({ group, items }) => (
-                            <div key={group || '_ungrouped'} className="space-y-3">
-                                {group && (
-                                    <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                                        {group}
-                                    </h4>
-                                )}
-                                {items.map((option) => renderOptionInput(option))}
-                            </div>
-                        ))}
-                    </CardContent>
-                </Card>
-            )}
-
-            {/* Action Buttons */}
-            <div className="flex justify-end pt-4 border-t">
-                <Button 
-                    onClick={handleSubmit}
-                    className="flex items-center gap-2"
-                >
+            <Button onClick={handleSubmit} disabled={blocked || !selectedDataSource || needsTime || invalidNumber}>
                     {selectedTool.id === 'space-time-prism' && prismAnalysisMode === 'pasta'
                         ? 'Compute PASTA Surface'
                         : selectedTool.id === 'space-time-prism'
@@ -857,7 +634,6 @@ const UnifiedToolOptionsStep = () => {
                             : 'Run Analysis'}
                     <ArrowRight className="w-4 h-4" />
                 </Button>
-            </div>
         </div>
         </TooltipProvider>
     );

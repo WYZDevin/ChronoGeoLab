@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChronoGeoLab · Prism Explorer · Design preview</title>
+  <link rel="stylesheet" href="studio.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+        <path d="m16 2 13 7-13 7L3 9Z" fill="#ffffff" fill-opacity=".14"/><path d="m3 15.7 13 7 13-7M3 22.4l13 7 13-7M16 16v13.4"/>
+        <path d="m10 9 5 2 6-4"/><circle cx="21" cy="7" r="1.6" fill="white" stroke="none"/>
+      </svg>
+      ChronoGeoLab
+    </div>
+    <div class="project">Downtown Toronto <span>Demo</span></div>
+    <nav aria-label="Workspace">
+      <button data-open="data" title="Sample data"><i data-i="database"></i><span>Data</span></button>
+      <button data-open="guide" title="Design guide"><i data-i="book"></i><span>Design guide</span></button>
+      <button data-open="settings" title="Preview settings" aria-label="Preview settings"><i data-i="settings"></i></button>
+    </nav>
+  </header>
+  <main>
+    <section class="map" aria-label="Illustrative space-time map">
+      <svg id="scene" role="img" aria-labelledby="map-title map-summary" xmlns="http://www.w3.org/2000/svg" tabindex="0">
+        <title id="map-title">Downtown Toronto · Classic space-time prism</title>
+        <desc id="map-summary"></desc>
+        <g id="city"></g><g id="model"></g>
+      </svg>
+      <div class="map-tools">
+        <div class="float stack">
+          <button id="plus" aria-label="Zoom in" title="Zoom in (+)"><i data-i="plus"></i></button>
+          <button id="minus" aria-label="Zoom out" title="Zoom out (−)"><i data-i="minus"></i></button>
+          <button id="fit" aria-label="Fit to prism" title="Fit to prism (0)"><i data-i="fit"></i></button>
+        </div>
+        <button id="north" class="float" title="North up" aria-label="North up" aria-pressed="false"><i data-i="compass"></i></button>
+      </div>
+      <div class="map-view">
+        <button class="float" id="basemap" aria-label="Dark basemap" aria-pressed="false" title="Change basemap"><i data-i="map"></i><span>Light</span></button>
+        <div class="float segment" role="group" aria-label="Perspective">
+          <button data-view="flat" aria-pressed="false">2D</button>
+          <button data-view="space" aria-pressed="true">3D</button>
+        </div>
+      </div>
+      <div class="legend float">
+        <button id="legend-button" aria-expanded="true" aria-controls="key"><i data-i="layers"></i>Legend<i data-i="chevron"></i></button>
+        <div id="key"></div>
+      </div>
+      <div class="map-foot">
+        <div id="distance"><span id="scale-bar"></span><span id="scale-text"></span></div>
+        <span>Illustrative map · Sample data</span>
+      </div>
+      <button id="restore" class="float" hidden><i data-i="panel"></i>Prism Explorer</button>
+    </section>
+    <aside aria-label="Prism Explorer">
+      <div class="panel-head">
+        <h1><i data-i="prism"></i>Prism Explorer</h1>
+        <div>
+          <button class="icon" id="expand" aria-label="Expand panel" title="Expand panel"><i data-i="chevron"></i></button>
+          <button class="icon" id="close" aria-label="Hide panel" title="Hide panel"><i data-i="collapse"></i></button>
+        </div>
+      </div>
+      <div class="tabs" aria-label="Prism views" role="group">
+        <button data-tab="inputs" aria-pressed="false">Parameters</button>
+        <button data-tab="result" aria-pressed="true">Results</button>
+      </div>
+      <section id="result" aria-label="Prism results">
+        <div class="scroll">
+          <section class="group summary">
+            <div class="between"><h2>Classic prism</h2><span class="status good"><i data-i="check"></i>Complete</span></div>
+            <div class="anchors">
+              <div><span class="anchor a">A</span><div>King West</div><time>08:00</time></div>
+              <div><span class="anchor b">B</span><div>St. Andrew</div><time>08:45</time></div>
+            </div>
+            <dl class="metrics">
+              <div><dt>Time budget</dt><dd>45 <small>min</small></dd></div>
+              <div><dt>Max. activity</dt><dd><span id="activity"></span> <small>min</small></dd></div>
+              <div><dt title="Potential path area">PPA area</dt><dd><span id="area"></span> <small>km²</small></dd></div>
+            </dl>
+          </section>
+          <section class="group display">
+            <div class="between"><h2>Display</h2><button class="link" id="reset">Reset view</button></div>
+            <div role="group" aria-label="Prism display" class="segment" id="modes">
+              <button data-mode="volume" aria-pressed="true">Continuous</button>
+              <button data-mode="slices" aria-pressed="false">Time slices</button>
+              <button data-mode="single" aria-pressed="false">Single slice</button>
+            </div>
+            <div id="playback" hidden>
+              <div class="between"><label for="slice" id="clock"></label><output id="index" for="slice"></output></div>
+              <div class="row"><button class="icon primary" id="play" aria-label="Play slices"><i data-i="play"></i></button><input type="range" id="slice" min="0" max="12" value="6"></div>
+            </div>
+            <div id="vertical">
+              <div class="between"><label for="height">Vertical scale</label><output id="factor" for="height"></output></div>
+              <input id="height" type="range" min="0.25" max="1.75" step="0.05" value="1">
+            </div>
+            <p id="flat-note" hidden>Top-down projection. Switch to 3D to see time as height.</p>
+          </section>
+          <section class="group layers">
+            <div class="between"><h2>Layers</h2><span id="visible"></span></div>
+            <div id="layer-list"></div>
+          </section>
+        </div>
+        <footer>
+          <button class="secondary" id="edit"><i data-i="tune"></i>Edit parameters</button>
+          <button class="primary" id="export" title="Download this illustration as SVG"><i data-i="download"></i>Export view</button>
+        </footer>
+      </section>
+      <section id="inputs" hidden aria-label="Prism parameters">
+        <form id="parameters" novalidate>
+          <div class="scroll">
+            <div class="group fields">
+              <h2>Classic prism</h2>
+              <p>Travel in any direction between two sample anchors. Times are in UTC.</p>
+              <div class="anchors">
+                <div><span class="anchor a">A</span><div>King West</div><time>08:00</time></div>
+                <div><span class="anchor b">B</span><div>St. Andrew</div><time>08:45</time></div>
+              </div>
+            </div>
+            <div class="group fields">
+              <label for="speed">Maximum speed (km/h)</label>
+              <input type="number" min="1" max="12" step="0.5" value="5" id="speed" aria-describedby="speed-help error">
+              <p id="speed-help">This walking example supports 1–12 km/h. The anchors are 2 km apart.</p>
+              <label for="cuts">Time slices</label>
+              <select id="cuts">
+                <option value="7">7 slices · every 7 min 30 sec</option>
+                <option value="10" selected>10 slices · every 5 min</option>
+                <option value="16">16 slices · every 3 min</option>
+              </select>
+              <p>Slice count changes the sampled times. The ground area stays the same.</p>
+              <p id="error" role="alert" hidden></p>
+            </div>
+            <div class="group">
+              <p class="notice" id="service" role="status"></p>
+            </div>
+          </div>
+          <footer><button class="secondary" type="button" id="cancel">Cancel</button><button class="primary" id="run" type="submit"><i data-i="play"></i>Update preview</button></footer>
+        </form>
+      </section>
+    </aside>
+  </main>
+  <dialog id="data" aria-labelledby="data-title">
+    <div class="dialog-head"><h2 id="data-title">Sample data</h2><button class="icon" aria-label="Close" data-close><i data-i="x"></i></button></div>
+    <div class="dialog-body">
+      <h3>Downtown Toronto</h3>
+      <p>Two illustrative anchors, 2 km apart. This example uses a local plane and a 45-minute travel budget.</p>
+      <table><thead><tr><th>Anchor</th><th>Location</th><th>Time (UTC)</th></tr></thead>
+        <tbody><tr><td>A</td><td>King West</td><td>08:00</td></tr><tr><td>B</td><td>St. Andrew</td><td>08:45</td></tr></tbody>
+      </table>
+      <p>The potential path area (PPA) is the ground footprint of all feasible locations. The streets are schematic. Export view saves an SVG illustration, with no geographic coordinates or research data.</p>
+    </div>
+  </dialog>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="dialog-head"><h2 id="settings-title">Preview settings</h2><button class="icon" aria-label="Close" data-close><i data-i="x"></i></button></div>
+    <div class="dialog-body">
+      <label class="switch">Simulate backend offline<input type="checkbox" id="offline"></label>
+      <p>Open Parameters to check the offline state. You can still inspect and export the last view.</p>
+      <label class="switch">Dark basemap<input type="checkbox" id="night"></label>
+      <p>Keep the same data colors and light controls on both maps.</p>
+      <p class="notice">ChronoGeoLab · GISPark<br>Design preview only. No network requests or data uploads.</p>
+    </div>
+  </dialog>
+  <dialog id="guide" aria-labelledby="guide-title">
+    <div class="dialog-head"><h2 id="guide-title">ChronoGeoLab design guide</h2><button class="icon" aria-label="Close" data-close><i data-i="x"></i></button></div>
+    <div class="dialog-body">
+      <h3>Actions and surfaces</h3>
+      <div class="palette" id="ui-colors"></div>
+      <h3>Components and states</h3>
+      <div class="samples"><span class="primary">Primary</span><span class="secondary">Secondary</span><span class="disabled">Disabled</span>
+        <span class="status good"><i data-i="check"></i>Complete</span><span class="status warn"><i data-i="alert"></i>Offline</span><span class="status bad"><i data-i="alert"></i>Invalid input</span></div>
+      <p>Use 18 px for panel titles, 14 px for body text and 12 px for captions. Controls are 36 px tall, with 32 px compact controls and 44 px touch targets. Give the 2 px focus ring a 2 px gap.</p>
+      <h3>Map and legend</h3>
+      <div class="palette" id="map-colors"></div>
+      <div id="ramps"></div>
+      <p>Time increases upward. The horizontal plane shows location. Keep data colors consistent across basemaps and use outlines and labels to maintain contrast.</p>
+      <p class="notice">Try 2D and 3D, play a single slice, hide a layer or simulate an offline server in Preview settings. The exported SVG uses sample data and contains no geographic coordinates.</p>
+    </div>
+  </dialog>
+  <script src="city.js"></script>
+  <script src="studio.js"></script>
+</body>
+</html>

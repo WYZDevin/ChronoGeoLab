@@ -83,9 +83,9 @@ export function prismCamera(result: PrismResult, view: PrismView, showCones = fa
   const [, b] = displayAnchors(result, view);
   const diameter = showCones ? (result.metrics.speed_kmh ?? 0) * result.metrics.total_budget_sec / 3.6 * 3 : 0;
   const size = Math.max(span * 1.18, diameter, b.alt * 2.05);
-  const canvas = document.getElementById('deckgl-overlay');
-  const width = canvas?.clientWidth || window.innerWidth - 600;
-  const height = canvas?.clientHeight || window.innerHeight - 80;
+  const canvas = document.getElementById('map-workspace') ?? document.getElementById('deckgl-overlay');
+  const width = canvas?.clientWidth || window.innerWidth;
+  const height = canvas?.clientHeight || window.innerHeight;
   const pixels = Math.max(150, Math.min(width - 80, height - 120) * .74);
   return {
     longitude: (w+e)/2, latitude, zoom: Math.min(19, Math.log2(40075017 * cos * pixels / (512 * size))),

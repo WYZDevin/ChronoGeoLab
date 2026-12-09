@@ -1,7 +1,6 @@
 # Map Controls & Pins
 
-The map is interactive in both 2D and 3D. Navigation controls sit in the
-top-left button stack. The legend and time player sit along the bottom.
+Zoom, compass and pins sit at the upper left of the map. The upper right holds the basemap and perspective controls. Along the bottom, the layer legend and time player share space above the scale and attribution.
 
 ## Navigation
 
@@ -12,7 +11,9 @@ top-left button stack. The legend and time player sit along the bottom.
 | Right-drag (or Ctrl/Cmd-drag) | Rotate & tilt — reveals the time (Z) axis |
 | **+ / −** buttons | Zoom in / out |
 | **Compass** button | Reset bearing & pitch to north / top-down |
-| **Globe / Sun / Moon** button | Cycle the basemap (Positron, Dark Matter, Satellite) |
+| **Light / Dark / Satellite** button | Cycle the basemap while keeping the current layers |
+| **2D / 3D** buttons | Switch between a top-down view and a tilted view at the same center and zoom |
+| **Hide side panel / Show side panel** in the header | Resize the map while keeping the camera and selected anchors in place |
 
 ## Pin-point mode
 
@@ -22,8 +23,7 @@ position.
 
 ### Drop a pin
 
-1. Click the **pin** button in the control stack. It highlights green to show
-   the mode is active.
+1. Click **Pin mode** in the navigation stack. The button gains a blue outline and a short instruction appears beside it.
 2. Click a feature (a trajectory point, a cube cell, a prism vertex). A pin drops
    at the feature's elevation with a **stem down to the ground** and a contact
    dot, so you can read its ground position even in a tall 3D scene.
@@ -48,12 +48,12 @@ Classic, Network-based and Network + Hull have a player in **Prism Explorer**.
 Choose **Display → Single slice** to scrub or play the sampled times.
 
 When a result contains temporal data (3D Trajectory, STKDE, Original prisms), a player
-appears at the bottom of the map:
+appears at the lower right of the map. It shows the displayed time, range and time zone, or the aligned day and time for aligned trajectories.
 
 - **Play / Pause** — animate through time.
-- **Progress slider** — scrub to a specific time.
+- **Playback time** — drag the slider or focus it and use the arrow keys to scrub.
 - **Speed** — 0.25× … 8×.
-- **Mode** — *progressive* (accumulate 0 → T) or *window* (only the current slice).
+- **Mode** — choose *Cumulative* to reveal the path up to the displayed time or *Slice* to isolate the current interval.
 - **Loop** — repeat the animation.
 
 The Space-Time Cube is a static 3D view, so it has no time player.
@@ -74,11 +74,11 @@ the full timeline.
 
 ## Legend
 
-The legend (bottom-left) lists every active result layer. Use it to:
+Choose **Layers** at the lower left to expand or collapse the legend. On a narrower desktop map, the legend starts collapsed when playback is available. Each row has a symbol, a layer name and a visibility button. Layers with a color field and numeric domain also show the encoded range.
 
-- Toggle a layer's **visibility** (eye icon).
-- Adjust **color / thickness** where supported.
-- **Export** the layer as analysis-ready GeoJSON.
+- Use the **eye** to show or hide a layer.
+- Use the row's **chevron** to adjust opacity, color or thickness where supported, or choose **Export GeoJSON**.
+- For grouped trajectories, expand the user list to search by ID or change visibility for an individual path.
 
 ### What an export contains
 

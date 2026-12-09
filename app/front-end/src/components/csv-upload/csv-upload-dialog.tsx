@@ -17,7 +17,7 @@ import {
   type CoordinateMapping,
 } from '../../services/csv-service';
 import { Button } from '../ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Badge } from '../ui/badge';
 import {
   FileText,
@@ -26,7 +26,6 @@ import {
   AlertCircle,
   MapPin,
   Eye,
-  X,
   Loader2,
 } from 'lucide-react';
 
@@ -139,8 +138,8 @@ export const CSVUploadDialog: React.FC<CSVUploadDialogProps> = ({ onClose, onSuc
 
   // Get confidence badges
   const getConfidenceBadge = (score: number) => {
-    if (score >= 0.9) return <Badge className="bg-green-500">High Confidence</Badge>;
-    if (score >= 0.7) return <Badge className="bg-yellow-500">Medium Confidence</Badge>;
+    if (score >= 0.9) return <Badge className="bg-success-surface text-success">High Confidence</Badge>;
+    if (score >= 0.7) return <Badge className="bg-warning-surface text-warning">Medium Confidence</Badge>;
     return <Badge variant="outline">Low Confidence</Badge>;
   };
 
@@ -149,21 +148,13 @@ export const CSVUploadDialog: React.FC<CSVUploadDialogProps> = ({ onClose, onSuc
     : null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <Card className="w-full max-w-3xl max-h-[90vh] overflow-auto">
-        <CardHeader className="border-b">
-          <div className="flex items-center justify-between">
-            <CardTitle className="flex items-center gap-2">
-              <FileText className="w-5 h-5" />
-              Import CSV File
-            </CardTitle>
-            <Button variant="ghost" size="sm" onClick={onClose}>
-              <X className="w-4 h-4" />
-            </Button>
-          </div>
-        </CardHeader>
-
-        <CardContent className="pt-6">
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+      <DialogContent className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <DialogHeader className="border-b px-6 py-4">
+          <DialogTitle className="flex items-center gap-2"><FileText className="size-5" /> Import CSV File</DialogTitle>
+          <DialogDescription className="sr-only">Choose a CSV, map coordinates and review the data before import.</DialogDescription>
+        </DialogHeader>
+        <div className="panel-body p-6">
           {/* Step 1: File Selection */}
           {step === 'select' && (
             <div className="space-y-4">
@@ -214,28 +205,28 @@ export const CSVUploadDialog: React.FC<CSVUploadDialogProps> = ({ onClose, onSuc
 
               {/* Dataset Name */}
               <div>
-                <label className="block text-sm font-medium mb-2">Dataset Name</label>
+                <label htmlFor="csv-name" className="mb-2 block text-label font-medium">Dataset Name</label>
                 <input
                   type="text"
-                  value={datasetName}
+                  id="csv-name" value={datasetName}
                   onChange={(e) => setDatasetName(e.target.value)}
-                  className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="field w-full"
                   placeholder="Enter dataset name"
                 />
               </div>
 
               {/* Longitude */}
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label htmlFor="csv-longitude" className="mb-2 block text-label font-medium">
                   Longitude Column *
                   {coordinateMapping.longitude && confidence && (
                     <span className="ml-2">{getConfidenceBadge(confidence.longitude)}</span>
                   )}
                 </label>
                 <select
-                  value={coordinateMapping.longitude || ''}
+                  id="csv-longitude" value={coordinateMapping.longitude || ''}
                   onChange={(e) => handleMappingChange('longitude', e.target.value)}
-                  className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="field w-full"
                 >
                   <option value="">-- Select Column --</option>
                   {parseResult.headers.map((header) => (
@@ -248,16 +239,16 @@ export const CSVUploadDialog: React.FC<CSVUploadDialogProps> = ({ onClose, onSuc
 
               {/* Latitude */}
               <div>
-                <label className="block text-sm font-medium mb-2">
+                <label htmlFor="csv-latitude" className="mb-2 block text-label font-medium">
                   Latitude Column *
                   {coordinateMapping.latitude && confidence && (
                     <span className="ml-2">{getConfidenceBadge(confidence.latitude)}</span>
                   )}
                 </label>
                 <select
-                  value={coordinateMapping.latitude || ''}
+                  id="csv-latitude" value={coordinateMapping.latitude || ''}
                   onChange={(e) => handleMappingChange('latitude', e.target.value)}
-                  className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="field w-full"
                 >
                   <option value="">-- Select Column --</option>
                   {parseResult.headers.map((header) => (
@@ -270,11 +261,11 @@ export const CSVUploadDialog: React.FC<CSVUploadDialogProps> = ({ onClose, onSuc
 
               {/* Altitude (optional) */}
               <div>
-                <label className="block text-sm font-medium mb-2">Altitude Column (Optional)</label>
+                <label htmlFor="csv-altitude" className="mb-2 block text-label font-medium">Altitude Column (Optional)</label>
                 <select
-                  value={coordinateMapping.altitude || ''}
+                  id="csv-altitude" value={coordinateMapping.altitude || ''}
                   onChange={(e) => handleMappingChange('altitude', e.target.value)}
-                  className="w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="field w-full"
                 >
                   <option value="">-- None --</option>
                   {parseResult.headers.map((header) => (
@@ -286,7 +277,7 @@ export const CSVUploadDialog: React.FC<CSVUploadDialogProps> = ({ onClose, onSuc
               </div>
 
               {error && (
-                <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 rounded-md text-sm text-red-800">
+                <div role="alert" className="flex items-center gap-2 rounded-md bg-danger-surface p-3 text-sm text-destructive">
                   <AlertCircle className="w-4 h-4" />
                   {error}
                 </div>
@@ -379,7 +370,7 @@ export const CSVUploadDialog: React.FC<CSVUploadDialogProps> = ({ onClose, onSuc
           {/* Step 5: Success */}
           {step === 'success' && (
             <div className="text-center py-8">
-              <CheckCircle className="w-16 h-16 mx-auto mb-4 text-green-500" />
+              <CheckCircle className="w-16 h-16 mx-auto mb-4 text-success" />
               <h3 className="text-lg font-semibold mb-2">Import Successful!</h3>
               <p className="text-sm text-gray-600">Your CSV data has been imported</p>
             </div>
@@ -389,7 +380,7 @@ export const CSVUploadDialog: React.FC<CSVUploadDialogProps> = ({ onClose, onSuc
           {step === 'error' && (
             <div className="space-y-4">
               <div className="text-center py-8">
-                <AlertCircle className="w-16 h-16 mx-auto mb-4 text-red-500" />
+                <AlertCircle className="w-16 h-16 mx-auto mb-4 text-destructive" />
                 <h3 className="text-lg font-semibold mb-2">Import Failed</h3>
                 <p className="text-sm text-red-600">{error}</p>
               </div>
@@ -402,8 +393,8 @@ export const CSVUploadDialog: React.FC<CSVUploadDialogProps> = ({ onClose, onSuc
               </div>
             </div>
           )}
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 };

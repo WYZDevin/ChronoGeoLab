@@ -39,14 +39,14 @@ export function hasRoadDetail(metrics: PrismMetrics): boolean {
 }
 
 // Seconds relative to the earlier anchor, then the source edge (-1/-2 for access).
-export type RoadWindow = [number, number, number, number, number];
+export type RoadWindow = [firstEarliest: number, firstLatest: number, lastEarliest: number, lastLatest: number, edgeId: number];
 export type VertexWindow = [number, number];
 export type Position = [number, number, number];
 export type Color = [number, number, number, number];
 export type Mark = {
   coords: Position[];
   color: Color;
-  properties?: Record<string, string | number>;
+  roadWindow?: RoadWindow;
 };
 
 export interface PrismResult {

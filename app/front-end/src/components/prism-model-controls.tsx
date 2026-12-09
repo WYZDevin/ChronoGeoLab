@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Pause, Play } from 'lucide-react';
+import { CheckCircle2, Download, Pause, Play } from 'lucide-react';
+import { NumberField } from './ui/number-field';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { updateParams, updatePrismView, type PrismParams } from '@/stores/prism-explorer-slice';
 import { setViewState, updateLayer } from '@/stores/map-slice';
 import { hasRoadDetail, isNetworkModel } from '@/interfaces/prism';
 import type { PrismResult, PrismView } from '@/interfaces/prism';
-import { formatPrismTime } from '@/services/prism-geometry';
+import { prismBoundaryColors } from '@/services/prism-geometry';
+import { formatPrismTime } from '@/utils/prism-time';
 import { prismCamera } from '@/services/prism-result';
 
 export interface RoadFile {
@@ -13,8 +15,8 @@ export interface RoadFile {
   data: GeoJSON.FeatureCollection;
 }
 
-const field = 'block mt-1 w-full border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1.5 bg-white dark:bg-gray-800';
-const button = 'flex items-center justify-center gap-1.5 rounded-md border border-gray-300 dark:border-gray-600 px-2 py-1.5 cursor-pointer hover:bg-blue-50 dark:hover:bg-gray-800';
+const field = 'field mt-1 block w-full';
+const button = 'flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-input bg-background px-2 text-label font-medium hover:bg-accent';
 const originalMode = ['road-network-stp', 'Original', 'Use the original road network, dwell surface and 3D sheets.'];
 const modes = [
   ['classic', 'Classic', 'Travel freely in any direction at a fixed maximum speed.'],
@@ -29,17 +31,17 @@ export function PrismModelPicker({ mode, onChange, disabled }: {
   const current = modes.find(m => m[0] === mode) ?? originalMode;
   return (
     <fieldset disabled={disabled} className="@container space-y-1.5 text-xs">
-      <legend className="font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Prism model</legend>
-      <div className="grid grid-cols-2 @[27rem]:grid-cols-4 rounded-lg bg-gray-100 p-1 dark:bg-gray-800">
+      <legend className="text-sm font-semibold text-foreground">Prism model</legend>
+      <div className="grid grid-cols-2 gap-1 rounded-md bg-sidebar p-1">
         {modes.map(([value, label]) => (
           <button key={value} type="button" aria-pressed={value === current[0]}
             onClick={() => value !== current[0] && onChange(value)}
-            className="grow rounded-md px-1 py-2 font-medium text-gray-600 dark:text-gray-300 cursor-pointer aria-pressed:bg-white aria-pressed:text-blue-700 aria-pressed:shadow-sm dark:aria-pressed:bg-blue-950 dark:aria-pressed:text-blue-300">
+            className="min-h-8 rounded-md px-1 text-label font-medium text-body hover:bg-muted aria-pressed:bg-accent aria-pressed:text-primary-hover aria-pressed:ring-1 aria-pressed:ring-primary aria-pressed:ring-inset">
             {label}
           </button>
         ))}
       </div>
-      <p className="text-gray-500 dark:text-gray-400">{current[2]}</p>
+      <p className="text-muted-foreground">{current[2]}</p>
     </fieldset>
   );
 }
@@ -66,11 +68,11 @@ function RoadSource({ roads, onChange }: { roads: RoadFile | null; onChange: (va
       {roads ? (
         <div className="flex items-center gap-2">
           <span className="truncate" title={roads.name}>{roads.name}</span>
-          <button className={button + ' shrink-0'} onClick={() => onChange(null)}>Use OSM</button>
+          <button type="button" className={button + ' shrink-0'} onClick={() => onChange(null)}>Use OSM</button>
         </div>
       ) : (
         <>
-          <p className="text-gray-500 dark:text-gray-400">OpenStreetMap by default, or supply connected WGS84 road lines.</p>
+          <p className="text-muted-foreground">OpenStreetMap by default, or supply connected WGS84 road lines.</p>
           <input type="file" accept=".geojson,.json" aria-label="Road network GeoJSON"
             className="w-full file:mr-2 file:rounded file:bg-gray-100 file:px-2 file:py-1 dark:file:bg-gray-700"
             onChange={e => { void read(e.target.files?.[0]); e.target.value = ''; }} />
@@ -89,7 +91,7 @@ export function PrismModelParams({ params, budget, roads, onRoads }: {
   const custom = params.speedMode === 'custom';
   const set = (values: Partial<PrismParams>) => dispatch(updateParams(values));
   return (
-    <div className="space-y-3 text-xs text-gray-700 dark:text-gray-200">
+    <div className="space-y-3 text-label text-body">
       <label className="block">
         {network ? 'Travel mode' : 'Maximum speed'}
         <select className={field} value={params.speedMode} onChange={e => set({ speedMode: e.target.value })}>
@@ -101,10 +103,11 @@ export function PrismModelParams({ params, budget, roads, onRoads }: {
         </select>
       </label>
       {custom && (
-        <label className="block">Custom speed (km/h)
-          <input className={field} type="number" min={1} max={120} step="any" value={params.customSpeed || ''}
-            onChange={e => set({ customSpeed: Number(e.target.value) })} />
-        </label>
+        <div>
+          <label htmlFor="prism-custom-speed">Custom speed (km/h)</label>
+          <NumberField id="prism-custom-speed" className={field} min={1} max={120} step="any" value={params.customSpeed}
+            onValueChange={customSpeed => set({ customSpeed })} />
+        </div>
       )}
       {network && !custom && (
         <>
@@ -129,16 +132,18 @@ export function PrismModelParams({ params, budget, roads, onRoads }: {
         <span>Time budget</span><strong>{budget > 0 ? minutes(budget) : 'Set two times'}</strong>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <label>Min. activity (min)
-          <input type="number" className={field} min={0} max={120} step="any"
-            value={params.minActivityMinutes} onChange={e => set({ minActivityMinutes: Number(e.target.value) })} />
-        </label>
-        <label>Time slices
-          <input type="number" className={field} min={2} max={30} step={1}
-            value={params.timeSlices || ''} onChange={e => set({ timeSlices: Number(e.target.value) })} />
-        </label>
+        <div>
+          <label htmlFor="prism-activity">Min. activity (min)</label>
+          <NumberField id="prism-activity" className={field} min={0} max={120} step="any"
+            value={params.minActivityMinutes} onValueChange={minActivityMinutes => set({ minActivityMinutes })} />
+        </div>
+        <div>
+          <label htmlFor="prism-slices">Time slices</label>
+          <NumberField id="prism-slices" className={field} min={2} max={30} step={1}
+            value={params.timeSlices} onValueChange={timeSlices => set({ timeSlices })} />
+        </div>
       </div>
-      <p className="text-gray-500 dark:text-gray-400">Slice count controls the displayed and exported times. The projection stays the same.</p>
+      <p className="text-muted-foreground">Slice count controls the displayed and exported times. The projection stays the same.</p>
       {network && <RoadSource roads={roads} onChange={onRoads} />}
     </div>
   );
@@ -216,14 +221,22 @@ export function PrismResultControls({ result }: { result: PrismResult }) {
     ] : [['Maximum speed', m.speed_kmh + ' km/h'], ['PPA area', (m.area_m2! / 1e6).toFixed(3) + ' km²']]),
   ];
   return (
-    <section aria-label="Prism result" className="space-y-3 text-xs text-gray-700 dark:text-gray-200">
-      <h3 className="font-semibold tracking-wider uppercase">{modes.find(mode => mode[0] === m.prism_model)?.[1]} prism</h3>
+    <section aria-label="Prism result" className="space-y-3 text-label text-body">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-foreground">{modes.find(mode => mode[0] === m.prism_model)?.[1]} prism</h3>
+        <span className="flex items-center gap-1 text-xs font-medium text-success"><CheckCircle2 className="size-4" /> Complete</span>
+      </div>
       <p className="flex gap-1.5 items-center tabular-nums">
-        {formatPrismTime(result.anchors[0].timestamp)} → {formatPrismTime(result.anchors[1].timestamp)}
+        {formatPrismTime(result.anchors[0].timestamp)} → {formatPrismTime(result.anchors[1].timestamp)} local time
         {isNetworkModel(m.prism_model) && <span className="truncate">· {result.settings.roadSource}</span>}
       </p>
-      <dl className="grid grid-cols-[repeat(auto-fit,minmax(114px,1fr))] gap-2 p-2.5 rounded-md bg-gray-50 dark:bg-gray-800 tabular-nums">
-        {stats.map(([label, value]) => <div key={label}><dt className="text-gray-500 dark:text-gray-400">{label}</dt><dd className="font-semibold">{value}</dd></div>)}
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-y py-3 tabular-nums">
+        {stats.map(([label, value], i) => (
+          <div key={label}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className={i < 2 ? 'text-metric font-semibold text-foreground' : 'text-sm font-semibold'}>{value}</dd>
+          </div>
+        ))}
       </dl>
       {result.warnings.map(w => <p key={w} className="text-amber-700 dark:text-amber-400">{w}</p>)}
       {hull && (
@@ -233,8 +246,8 @@ export function PrismResultControls({ result }: { result: PrismResult }) {
       )}
       {!hull && view.mode === 'continuous' && (
         <div className="flex flex-wrap gap-x-4 gap-y-1">
-          <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-teal-600" />Earliest arrival</span>
-          <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-blue-600" />Latest departure</span>
+          <span className="flex items-center gap-1.5"><span className="h-0.5 w-4" style={{ backgroundColor: 'rgb(' + prismBoundaryColors.earliest.slice(0, 3).join(',') + ')' }} />Earliest arrival</span>
+          <span className="flex items-center gap-1.5"><span className="h-0.5 w-4" style={{ backgroundColor: 'rgb(' + prismBoundaryColors.latest.slice(0, 3).join(',') + ')' }} />Latest departure</span>
         </div>
       )}
       <div className={hasRoadDetail(m) ? 'grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-3' : ''}>
@@ -259,7 +272,7 @@ export function PrismResultControls({ result }: { result: PrismResult }) {
       </div>
       {view.mode === 'single' && (
         <div>
-          <div className="flex justify-between tabular-nums"><span>{clock}</span><span>{view.slice + 1} / {last + 1}</span></div>
+          <div className="flex justify-between tabular-nums"><span>{clock} local time</span><span>{view.slice + 1} / {last + 1}</span></div>
           <div className="flex items-center gap-2">
             <button className={button} aria-label={playing ? 'Pause slices' : 'Play slices'} onClick={() => {
               if (!playing && view.slice === last) change({ slice: 0 });
@@ -270,16 +283,16 @@ export function PrismResultControls({ result }: { result: PrismResult }) {
           </div>
         </div>
       )}
-      <label className="flex gap-2 font-semibold"><input type="checkbox" checked={view.focus} onChange={() => change({ focus: !view.focus })} />Focused 3D view</label>
+      <label className="flex min-h-8 items-center gap-2 font-semibold"><input type="checkbox" checked={view.focus} onChange={() => change({ focus: !view.focus })} />Focused 3D view</label>
       {view.focus ? (
         <label className="block">Vertical scale ×{view.scale.toFixed(2)}
-          <span className="block text-gray-500 dark:text-gray-400">Only the prism is shown. Turn off focus to align it with the trajectory.</span>
+          <span className="block text-muted-foreground">Only the prism is shown. Turn off focus to align it with the trajectory.</span>
           <input type="range" className="w-full" min={0.25} max={2} step={0.05} value={view.scale} onChange={e => change({ scale: Number(e.target.value) })} />
         </label>
       ) : layers.some(l => l.trajectoryGroupId) && <label className="flex gap-2"><input type="checkbox" checked={view.trajectory} onChange={() => change({ trajectory: !view.trajectory })} />Observed trajectory</label>}
-      <div className="grid gap-2 grid-cols-[repeat(auto-fit,minmax(180px,1fr))]">
+      <div className="grid gap-1 grid-cols-[repeat(auto-fit,minmax(160px,1fr))]">
         {parts.map(layer => (
-          <label key={layer.id} className="flex items-center gap-2 min-w-0">
+          <label key={layer.id} className="flex min-h-8 min-w-0 items-center gap-2">
             <input type="checkbox" checked={layer.isVisible} onChange={() => {
               dispatch(updateLayer({ id: layer.id, changes: { isVisible: !layer.isVisible } }));
               if (cones.includes(layer)) {

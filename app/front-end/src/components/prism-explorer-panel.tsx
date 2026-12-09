@@ -34,7 +34,10 @@ import { backendApiService } from '@/services/backend-api-service';
 import { normalizeBackendResponse } from '@/services/backend-normalizer';
 import type { FeatureCollection } from '@/interfaces/data-interfaces';
 import type { MapDataset, DeckLayerDescriptor, PrismAnchorSlot, SelectedAnchor } from '@/interfaces/map-types';
-import { X, ArrowLeftRight, Crosshair, Hammer } from 'lucide-react';
+import { Diamond, X, ArrowLeftRight, Crosshair, Hammer, ServerOff } from 'lucide-react';
+import { Button } from './ui/button';
+import { IconButton } from './ui/icon-button';
+import { useResolvedCapabilities } from '@/services/execution-resolver';
 import { BackendProgress } from './custom-components/backend-progress';
 import { PrismAnchorRow } from './prism-anchor-row';
 import { PrismModelParams, PrismModelPicker, PrismResultControls, type RoadFile } from './prism-model-controls';
@@ -55,11 +58,8 @@ const SPEED_PRESETS: Record<string, string> = {
 const prismBuildKey = (a: SelectedAnchor, b: SelectedAnchor, params: PrismParams): string =>
   JSON.stringify([a, b, params]);
 
-/**
- * Prism Explorer — floating panel for interactive space-time prism exploration.
- * Renders on the map when the explorer mode is active.
- */
-export const PrismExplorerPanel: React.FC = () => {
+export function PrismExplorerPanel({ onSettings }: { onSettings: () => void }) {
+  const { canRunBackend } = useResolvedCapabilities('space-time-prism');
   const dispatch = useAppDispatch();
   const { mode, anchorA, anchorB, params, ownedDatasetIds, ownedLayerIds } = useAppSelector(
     s => s.prismExplorer,
@@ -90,7 +90,7 @@ export const PrismExplorerPanel: React.FC = () => {
   // Compute prism & push results to map store
   // -----------------------------------------------------------------------
   const computePrism = useCallback(async () => {
-    if (!anchorA || !anchorB) return;
+    if (!anchorA || !anchorB || !canRunBackend || mode === 'computing') return;
 
     const id = ++computeIdRef.current;
     setComputeError(null);
@@ -323,7 +323,7 @@ export const PrismExplorerPanel: React.FC = () => {
         dispatch(setReady());
       }
     }
-  }, [anchorA, anchorB, params, dispatch, ownedDatasetIds, mapDatasets, activeResearchArea, removePrismResult, analytical, roads, budget]);
+  }, [anchorA, anchorB, params, dispatch, ownedDatasetIds, mapDatasets, activeResearchArea, removePrismResult, analytical, roads, budget, canRunBackend, mode]);
 
   // PASTA mode is currently disabled — coerce any persisted Redux state
   // (e.g. a user who last opened the panel on the PASTA branch) back to
@@ -378,21 +378,14 @@ export const PrismExplorerPanel: React.FC = () => {
   const showParameters = !result || editing || isStale;
 
   return (
-    <div className="h-full flex flex-col bg-white dark:bg-gray-900 overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white shrink-0">
-        <span className="text-sm font-bold tracking-wide">Space-Time Prism Explorer</span>
-        <button
-          onClick={handleClose}
-          className="p-1 hover:bg-white/20 rounded cursor-pointer"
-          title="Close explorer"
-          aria-label="Close explorer"
-        >
-          <X className="w-4 h-4" />
-        </button>
+    <aside aria-label="Prism Explorer" className="flex h-full flex-col">
+      <div className="panel-heading justify-between py-2">
+        <h2 className="flex min-w-0 items-center gap-2">
+          <Diamond className="size-5 shrink-0 text-primary" /> Space-Time Prism Explorer
+        </h2>
+        <IconButton title="Close explorer" onClick={handleClose}><X /></IconButton>
       </div>
-
-      <div className="shrink-0 px-4 pt-3">
+      <div className="panel-body space-y-4 p-4">
         <PrismModelPicker mode={params.prismMode} disabled={mode === 'computing'} onChange={prismMode => {
           resetPrismResult();
           if (analytical) newSettings.current = params;
@@ -400,11 +393,10 @@ export const PrismExplorerPanel: React.FC = () => {
           const saved = prismMode === 'road-network-stp' ? originalSettings.current : newSettings.current;
           dispatch(updateParams({ ...saved, prismMode }));
         }} />
-      </div>
-      <div className="p-4 space-y-3 flex-1 overflow-y-auto">
+        <hr />
         {/* Anchor status */}
         <div className="space-y-2">
-          <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+          <div className="text-sm font-semibold text-foreground">
             Anchor Points
           </div>
 
@@ -425,7 +417,7 @@ export const PrismExplorerPanel: React.FC = () => {
             <label key={i} className="block text-xs text-gray-600 dark:text-gray-300">
               Anchor {i ? 'B' : 'A'} local time
               <input type="datetime-local" step={1} disabled={mode === 'computing'}
-                className="w-full border rounded p-1 mt-1 dark:bg-gray-800"
+                className="field mt-1 w-full"
                 value={anchor.timestamp ? new Date(anchor.timestamp - new Date(anchor.timestamp).getTimezoneOffset() * 60000).toISOString().slice(0,19) : ''}
                 onChange={e => {
                   resetPrismResult();
@@ -439,7 +431,7 @@ export const PrismExplorerPanel: React.FC = () => {
           )}
           {isSelecting && (
             <div className="flex items-center gap-2 text-xs text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/30 rounded-lg px-3 py-2">
-              <Crosshair className="w-3.5 h-3.5 flex-shrink-0 animate-pulse" />
+              <Crosshair className="size-4 shrink-0" />
               <span>
                 Click a point on the map to set <strong>Anchor {mode === 'selectingA' ? 'A' : 'B'}</strong>
               </span>
@@ -451,7 +443,7 @@ export const PrismExplorerPanel: React.FC = () => {
               <button
                 disabled={mode === 'computing'}
                 onClick={() => { resetPrismResult(); dispatch(swapAnchors()); }}
-                className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded px-2 py-1 cursor-pointer"
+                className="flex min-h-8 items-center gap-1.5 rounded-md px-2 text-label text-body hover:bg-muted"
               >
                 <ArrowLeftRight className="w-3 h-3" /> Swap
               </button>
@@ -460,7 +452,7 @@ export const PrismExplorerPanel: React.FC = () => {
                   resetPrismResult();
                   dispatch(pickNewAnchors());
                 }}
-                className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded px-2 py-1 cursor-pointer"
+                className="flex min-h-8 items-center gap-1.5 rounded-md px-2 text-label text-body hover:bg-muted"
               >
                 <Crosshair className="w-3 h-3" /> New pair
               </button>
@@ -472,20 +464,23 @@ export const PrismExplorerPanel: React.FC = () => {
         {hasAnchors && <hr className="border-gray-200 dark:border-gray-700" />}
 
         {result && !isStale && (
-          <button type="button" className="text-xs text-blue-700 dark:text-blue-300 font-medium cursor-pointer"
+          <button type="button" className="min-h-8 text-label font-medium text-primary-hover hover:underline"
             aria-expanded={editing} onClick={() => setEditing(!editing)}>
             {editing ? 'Hide parameters' : 'Edit parameters'}
           </button>
         )}
         {hasAnchors && showParameters && (
-          <div className="space-y-3">
-            <div className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+          <form id="prism-parameters" className="space-y-3" onSubmit={event => {
+            event.preventDefault();
+            void computePrism();
+          }}>
+            <div className="text-sm font-semibold text-foreground">
               Parameters
             </div>
 
             {analytical ? (
               <fieldset disabled={mode === 'computing'}>
-                <PrismModelParams params={params} budget={budget} roads={roads}
+                <PrismModelParams key={params.prismMode} params={params} budget={budget} roads={roads}
                   onRoads={file => { resetPrismResult(); setRoads(file); }} />
               </fieldset>
             ) : params.prismMode === 'pasta' ? (
@@ -496,61 +491,45 @@ export const PrismExplorerPanel: React.FC = () => {
                 dispatch={dispatch}
               />
             )}
-          </div>
-        )}
-
-        {/* Build trigger — the prism computes only when clicked; it never
-            auto-runs. Disabled once a build matches the current config. */}
-        {hasAnchors && showParameters && mode !== 'computing' && (
-          <div className="space-y-1.5">
-            {isStale && (
-              <p className="text-xs text-amber-600 dark:text-amber-400 text-center">
-                Anchors or parameters changed — rebuild to update the prism.
-              </p>
-            )}
-            <button
-              onClick={() => computePrism()}
-              disabled={(builtKey !== null && !isStale) || (analytical && (!anchorA.timestamp || !anchorB.timestamp))}
-              className="w-full flex items-center justify-center gap-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 dark:disabled:bg-gray-600 disabled:cursor-not-allowed rounded-md px-3 py-2 transition-colors cursor-pointer"
-            >
-              <Hammer className="w-4 h-4" />
-              {builtKey === null ? 'Start Building' : isStale ? 'Rebuild Prism' : 'Prism Up to Date'}
-            </button>
-          </div>
+          </form>
         )}
 
         {result && <PrismResultControls result={result} />}
-
-        {/* Computing indicator */}
-        {mode === 'computing' && (
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs text-blue-600 dark:text-blue-400">
-              <div className="w-3 h-3 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
-              {params.prismMode === 'pasta'
-              ? 'Computing H3 potential path area…'
-              : params.prismMode === 'road-network-stp'
-                ? 'Intersecting forward & backward cones…'
-                : 'Computing space-time prism…'}
-            </div>
-            <BackendProgress
-              label="The backend is still running…"
-              barColor="bg-blue-500"
-              trackColor="bg-blue-200/60 dark:bg-blue-900/40"
-              textColor="text-blue-600 dark:text-blue-400"
-            />
-          </div>
-        )}
-
-        {/* Error message */}
-        {computeError && (
-          <div role="alert" className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-lg px-3 py-2">
-            {computeError}
-          </div>
-        )}
       </div>
-    </div>
+
+      {hasAnchors && showParameters && (
+        <div className="panel-actions max-h-[40%] flex-col items-stretch overflow-auto">
+          {mode === 'computing' ? (
+            <BackendProgress label={params.prismMode === 'road-network-stp'
+              ? 'Intersecting forward and backward cones…' : 'Computing space-time prism…'} />
+          ) : (
+            <>
+              {computeError && (
+                <div role="alert" className="rounded-md bg-danger-surface p-3 text-xs break-words text-destructive">{computeError}</div>
+              )}
+              {!canRunBackend ? (
+                <div role="status" className="flex items-center gap-2 rounded-md bg-warning-surface px-2 text-xs text-warning">
+                  <ServerOff className="size-4" /> Server unavailable
+                  <Button variant="link" size="sm" className="ml-auto text-xs" onClick={onSettings}>Check connection</Button>
+                </div>
+              ) : isStale && (
+                <p className="text-xs text-warning">Anchors or parameters changed. Rebuild to update the prism.</p>
+              )}
+              {analytical && (!anchorA.timestamp || !anchorB.timestamp) && (
+                <p className="text-xs text-muted-foreground">Set a local time for each anchor to continue.</p>
+              )}
+              <Button type="submit" form="prism-parameters"
+                disabled={!canRunBackend || (builtKey !== null && !isStale) || (analytical && (!anchorA.timestamp || !anchorB.timestamp))}>
+                <Hammer />
+                {builtKey === null ? 'Start Building' : isStale ? 'Rebuild Prism' : 'Prism Up to Date'}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </aside>
   );
-};
+}
 
 // ---------------------------------------------------------------------------
 // Labeled parameter section — groups related controls under a small heading
@@ -559,7 +538,7 @@ export const PrismExplorerPanel: React.FC = () => {
 function ParamSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="space-y-2">
-      <div className="text-[11px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wide">
+      <div className="text-label font-semibold text-body">
         {title}
       </div>
       {children}
@@ -646,7 +625,7 @@ function PastaParams({
           <select
             value={params.speedMode}
             onChange={e => dispatch(updateParams({ speedMode: e.target.value }))}
-            className="w-full text-sm border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1.5 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200"
+            className="field w-full"
           >
             {Object.entries(SPEED_PRESETS).map(([val, label]) => (
               <option key={val} value={val}>{label}</option>
@@ -714,7 +693,7 @@ function PastaParams({
             onChange={e => dispatch(updateParams({ h3Resolution: Number(e.target.value) }))}
             className="w-full accent-blue-600"
           />
-          <span className="text-xs text-gray-400 mt-0.5 block">
+          <span className="text-xs text-muted-foreground mt-0.5 block">
             Coarser (7) = fewer cells, faster · Finer (11) = more detail, slower
           </span>
         </label>
@@ -739,7 +718,7 @@ function PPARoadNetworkParams({
           <select
             value={params.speedMode}
             onChange={e => dispatch(updateParams({ speedMode: e.target.value }))}
-            className="w-full text-sm border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1.5 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200"
+            className="field w-full"
           >
             {Object.entries(SPEED_PRESETS).map(([val, label]) => (
               <option key={val} value={val}>{label}</option>
@@ -768,13 +747,13 @@ function PPARoadNetworkParams({
           <select
             value={params.speedAdjustment}
             onChange={e => dispatch(updateParams({ speedAdjustment: e.target.value as PrismParams['speedAdjustment'] }))}
-            className="w-full text-sm border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1.5 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200"
+            className="field w-full"
           >
             <option value="off">Free-flow (posted/class speeds)</option>
             <option value="auto">Auto — calibrate from trajectory / time of day</option>
             <option value="manual">Manual factor</option>
           </select>
-          <span className="text-xs text-gray-400 mt-0.5 block">
+          <span className="text-xs text-muted-foreground mt-0.5 block">
             Auto measures real speeds from the GPS trajectory; without usable
             movement data it falls back to a rush-hour/time-of-day factor.
           </span>
@@ -791,7 +770,7 @@ function PPARoadNetworkParams({
               onChange={e => dispatch(updateParams({ speedFactor: Number(e.target.value) }))}
               className="w-full accent-blue-600"
             />
-            <span className="text-xs text-gray-400 mt-0.5 block">
+            <span className="text-xs text-muted-foreground mt-0.5 block">
               Real speed = factor × profile speed (0.55 ≈ urban rush hour)
             </span>
           </label>
@@ -810,7 +789,7 @@ function PPARoadNetworkParams({
             onChange={e => dispatch(updateParams({ minActivityMinutes: Number(e.target.value) }))}
             className="w-full accent-blue-600"
           />
-          <span className="text-xs text-gray-400 mt-0.5 block">
+          <span className="text-xs text-muted-foreground mt-0.5 block">
             Time budget T = anchor B time − anchor A time. A road is in the prism
             when travel(A→x) + travel(x→B) + A ≤ T.
           </span>
@@ -827,7 +806,7 @@ function PPARoadNetworkParams({
             onChange={e => dispatch(updateParams({ timeSlices: Number(e.target.value) }))}
             className="w-full accent-blue-600"
           />
-          <span className="text-xs text-gray-400 mt-0.5 block">
+          <span className="text-xs text-muted-foreground mt-0.5 block">
             Vertical levels of the 3-D prism between A and B · the flat 2-D PPA is
             their projection
           </span>
@@ -858,7 +837,7 @@ function PPARoadNetworkParams({
           </label>
       */}
       <ParamSection title="Road network">
-        <span className="text-xs text-gray-400 block">
+        <span className="text-xs text-muted-foreground block">
           Auto-downloaded from OpenStreetMap for the prism extent.
         </span>
       </ParamSection>

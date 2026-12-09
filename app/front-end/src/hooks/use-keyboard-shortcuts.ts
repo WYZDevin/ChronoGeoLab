@@ -1,4 +1,4 @@
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { RootState } from '../stores/store';
 import { goBackStep, resetWorkflow } from '../stores/workflow-slice';
@@ -11,13 +11,13 @@ interface KeyboardShortcut {
     description: string;
 }
 
-export const useKeyboardShortcuts = () => {
+export const useKeyboardShortcuts = (workflowActive = true) => {
     const dispatch = useDispatch();
     const { currentStep } = useSelector((state: RootState) => state.workflow);
     const dataSources = useSelector((state: RootState) => state.data.dataSources);
     const selectedIds = useSelector((state: RootState) => state.data.selectedIds);
 
-    const shortcuts: KeyboardShortcut[] = [
+    const shortcuts = useMemo<KeyboardShortcut[]>(() => [
         {
             key: 's',
             ctrlOrMeta: true,
@@ -31,7 +31,7 @@ export const useKeyboardShortcuts = () => {
         {
             key: 'Escape',
             handler: () => {
-                if (currentStep !== 'tool-selection') {
+                if (workflowActive && currentStep !== 'tool-selection') {
                     dispatch(goBackStep());
                 }
             },
@@ -41,16 +41,19 @@ export const useKeyboardShortcuts = () => {
             key: 'h',
             ctrlOrMeta: true,
             handler: () => {
-                dispatch(resetWorkflow());
+                if (workflowActive) dispatch(resetWorkflow());
             },
             description: 'Return to home'
         }
-    ];
+    ], [currentStep, dispatch, dataSources, selectedIds, workflowActive]);
 
     const handleKeyDown = useCallback((event: KeyboardEvent) => {
         // Ignore shortcuts when typing in input fields
         const target = event.target as HTMLElement;
         if (
+            event.defaultPrevented ||
+            document.querySelector('[role="dialog"][data-state="open"], [role="menu"], [role="listbox"]') ||
+            target.tagName === 'SELECT' ||
             target.tagName === 'INPUT' ||
             target.tagName === 'TEXTAREA' ||
             target.isContentEditable
@@ -69,7 +72,7 @@ export const useKeyboardShortcuts = () => {
                 break;
             }
         }
-    }, [currentStep, dispatch, dataSources, selectedIds]);
+    }, [shortcuts]);
 
     useEffect(() => {
         window.addEventListener('keydown', handleKeyDown);

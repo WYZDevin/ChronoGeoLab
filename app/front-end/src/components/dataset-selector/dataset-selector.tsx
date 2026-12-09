@@ -4,6 +4,7 @@ import { RootState } from '../../stores/store';
 import { selectAllDataSources } from '../../stores/data-slice';
 
 interface DatasetSelectorProps {
+    id?: string;
     value?: string;
     onChange: (datasetId: string) => void;
     placeholder?: string;
@@ -12,6 +13,7 @@ interface DatasetSelectorProps {
 }
 
 const DatasetSelector: React.FC<DatasetSelectorProps> = ({
+    id,
     value,
     onChange,
     placeholder = "Select a dataset...",
@@ -27,9 +29,10 @@ const DatasetSelector: React.FC<DatasetSelectorProps> = ({
 
     return (
         <select
+            id={id}
             value={value || ''}
             onChange={handleChange}
-            className={`w-full p-2 text-xs border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${className}`}
+            className={`field w-full ${className}`}
             required={required}
         >
             <option value="" disabled={required}>

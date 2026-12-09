@@ -12,9 +12,19 @@ dist
 dist-ssr
 *.local
 
+# Local application and development caches
+.cache/
+cache/
+.vite/
+.eslintcache
+*.tsbuildinfo
+
+# OpenStreetMap road downloads and coverage indexes
+osm-cache/
+stp-osm-cache/
+
 # VitePress docs build artifacts
 docs/.vitepress/dist
-docs/.vitepress/cache
 
 # Python
 __pycache__/
@@ -48,7 +58,6 @@ __pycache__/
 /test-results/
 /playwright-report/
 /blob-report/
-/playwright/.cache/
 /playwright/.auth/
 
 # App-level test artifacts

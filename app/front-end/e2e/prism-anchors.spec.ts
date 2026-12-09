@@ -64,6 +64,44 @@ async function pickPoint(page: Page, index: number, slot: PrismAnchorSlot) {
 const marker = (page: Page, slot: PrismAnchorSlot) => page.getByRole('img', { name: `Anchor ${slot} on map` });
 const clear = (page: Page, slot: PrismAnchorSlot) => page.getByRole('button', { name: `Clear anchor ${slot}` });
 
+test.describe('Prism anchor timestamps', () => {
+  test.use({ locale: 'en-US', timezoneId: 'America/Toronto', viewport: { width: 1024, height: 768 } });
+
+  test('the map and explorer show the complete local timestamp beside long anchor names', async ({ page }) => {
+    await loadMap(page);
+    const label = 'North station pedestrian entrance on the east side of the concourse';
+    await page.evaluate(anchors => {
+      for (const anchor of anchors) (window as TestWindow).__REDUX_STORE__.dispatch({ type: 'map/pushAnchor', payload: anchor });
+    }, [
+      { ...points[0], label, timestamp: Date.parse('2025-01-16T04:59:58.123Z') },
+      { ...points[1], label: 'Office', timestamp: Date.parse('2025-01-16T05:04:05Z') },
+    ]);
+    const checkTimes = async () => {
+      const row = page.getByRole('group', { name: 'Anchor A', exact: true });
+      const name = row.getByText(label);
+      await expect(name).toBeVisible();
+      expect(await name.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      const time = row.locator('time');
+      await expect(time).toHaveAttribute('datetime', '2025-01-16T04:59:58.123Z');
+      await expect(time).toContainText(/Jan 15, 2025.*23:59:58\.123 EST/);
+      await expect(page.getByRole('group', { name: 'Anchor B', exact: true }).locator('time'))
+        .toContainText(/Jan 16, 2025.*00:04:05 EST/);
+      expect(await row.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        const clear = element.querySelector('button')!.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(element.querySelector('time')!);
+        return Array.from(range.getClientRects()).every(rect =>
+          rect.left >= bounds.left && rect.right <= bounds.right && rect.top >= clear.bottom && rect.bottom <= bounds.bottom);
+      })).toBe(true);
+    };
+    await checkTimes();
+    await page.getByRole('button', { name: 'Build Space-Time Prism' }).click();
+    await expect(page.getByText('Space-Time Prism Explorer')).toBeVisible();
+    await checkTimes();
+  });
+});
+
 test('map picks show at their 3D position and a cleared slot can be replaced independently', async ({ page }) => {
   await loadMap(page);
   const a = await pickPoint(page, 0, 'A');

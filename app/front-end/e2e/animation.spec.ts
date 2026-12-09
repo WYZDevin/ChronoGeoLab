@@ -403,18 +403,12 @@ test.describe('Animation Controls', () => {
     await runTimeGeographyAnalysis(page);
     await waitForAnimationBar(page);
 
-    // Default speed is 1x — it should have active styling (bg-blue-600)
-    const speed1x = page.getByText('1x');
-    await expect(speed1x).toHaveClass(/bg-blue-600/);
-
-    // Click 4x
-    const speed4x = page.getByText('4x');
+    const speed1x = page.getByRole('button', { name: '1x', exact: true });
+    const speed4x = page.getByRole('button', { name: '4x', exact: true });
+    await expect(speed1x).toHaveAttribute('aria-pressed', 'true');
     await speed4x.click();
-
-    // 4x should now be active
-    await expect(speed4x).toHaveClass(/bg-blue-600/);
-    // 1x should no longer be active
-    await expect(speed1x).not.toHaveClass(/bg-blue-600/);
+    await expect(speed4x).toHaveAttribute('aria-pressed', 'true');
+    await expect(speed1x).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('reset button sets progress to show all', async ({ page }) => {

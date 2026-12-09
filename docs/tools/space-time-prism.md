@@ -19,6 +19,8 @@ only the current prism and waits for you to build again.
 ## Classic, Network-based and Network + Hull
 
 - **Anchors.** Pick two GPS points or enter a local date and time for any untimed map click.
+  Each timed anchor shows the full date, local time and time zone below its label.
+  Seconds are always visible, and fractional timestamps also show milliseconds.
   The earlier point becomes A. The positive time budget can be at most 120 minutes.
   Both points must lie within the active research area, if any.
 - **Speed.** Classic uses 5, 15, 30 or 60 km/h for walking, cycling, transit
@@ -48,8 +50,14 @@ only the current prism and waits for you to build again.
 ### Reading the result
 
 The time axis runs upward. In the Network-based **Continuous** view, teal marks earliest arrival
-and blue marks latest departure. Hover over a road to see the times at its two
-ends. In Classic, enable **Forward cone** and **Backward cone** to inspect
+and blue marks latest departure. Hover over a reachable road fragment to see one time window
+per endpoint. **First** and **Last** follow the fragment's coordinate order. Either end
+can be reached sooner from A. **Earliest arrival** is the soonest you can reach that endpoint
+from A. **Latest departure** is the latest you can leave the same endpoint and still reach B
+in time. **Available activity** shows the difference between those times in seconds,
+rounded to two decimal places.
+
+In Classic, enable **Forward cone** and **Backward cone** to inspect
 each constraint. The ground projection shows all feasible locations over the
 entire interval. **Time slices** stacks horizontal sections. **Single slice**
 shows one instant and offers a slider and playback.

@@ -4,7 +4,7 @@ import DeckGL from '@deck.gl/react';
 import { LineLayer, PathLayer, PolygonLayer, ScatterplotLayer, SolidPolygonLayer, TextLayer } from '@deck.gl/layers';
 import { Map } from 'react-map-gl/maplibre';
 import { Button } from './ui/button';
-import { Box, X, Download, Play, Pause, Layers, Cone } from 'lucide-react';
+import { AlertTriangle, Box, X, Download, Play, Pause, Layers, Cone } from 'lucide-react';
 import { resolveMapStyleProp, skyGradientClass } from '@/utils/map-styles';
 import {
   convexHull, loftPrism, resampleConvexRing, SURFACE_RING_RES, type SurfTri,
@@ -609,7 +609,7 @@ export const PrismIllustration: React.FC = () => {
       <Button
         variant="outline"
         size="sm"
-        className="absolute bottom-20 left-4 z-10 bg-white/95 shadow-lg gap-2"
+        className="map-surface absolute top-[68px] right-4 z-10 gap-2"
         onClick={openView}
         title="Open a height-rescaled 3D view of the prism"
       >
@@ -618,21 +618,17 @@ export const PrismIllustration: React.FC = () => {
       </Button>
 
       {open && (
-        <div className="absolute inset-0 z-30 flex flex-col bg-gray-900">
-          <div className="px-5 py-3 border-b bg-white flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-gray-800">Focused 3D Prism View</h2>
-              <p className="text-xs text-gray-500 max-w-3xl">
-                The prism shows everywhere you could be between anchor A (bottom) and B (top). Height is
-                time: each slice is where you could reach at that moment and still make it to B. Use the
-                timeline below to step through the slices or press play to animate.
+        <div role="region" aria-label="Focused 3D Prism View" className="absolute inset-0 z-30 flex flex-col bg-background">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b bg-background px-4 py-3">
+            <div className="min-w-60 flex-1">
+              <h2 className="text-lg font-semibold text-foreground">Focused 3D Prism View</h2>
+              <p className="text-xs text-muted-foreground max-w-3xl">
+                Height represents time. Each slice shows the places reachable from A at that moment with enough time left to reach B.
               </p>
               {scene.fallbackEdges > 0 && (
-                <p className="text-xs font-medium text-amber-600 max-w-3xl mt-1">
-                  ⚠ {scene.fallbackEdges} of {scene.edges.length} roads are missing forward/backward
-                  travel times, so they are drawn at a single height instead of true cone slices —
-                  this makes the prism look like a forward cone only. Re-run the Space-Time Prism
-                  tool (with the current backend) to regenerate them.
+                <p role="status" className="mt-1 flex items-start gap-2 text-xs text-warning">
+                  <AlertTriangle className="size-4 shrink-0" />
+                  {scene.fallbackEdges} of {scene.edges.length} roads lack forward or backward travel times and appear at a single height. Rebuild the prism to refresh their time windows.
                 </p>
               )}
             </div>
@@ -665,8 +661,8 @@ export const PrismIllustration: React.FC = () => {
             )}
 
             {ready && (
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 rounded-lg bg-white/95 px-4 py-2 shadow-lg">
-                <Button variant="outline" size="sm" className="gap-1.5 w-[5.5rem]" onClick={togglePlay}>
+              <div className="map-surface absolute inset-x-4 bottom-9 z-10 mx-auto flex max-w-2xl flex-wrap items-center gap-2 px-3 py-2">
+                <Button size="sm" className="w-20" onClick={togglePlay}>
                   {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                   {playing ? 'Pause' : 'Play'}
                 </Button>
@@ -677,18 +673,18 @@ export const PrismIllustration: React.FC = () => {
                   step={1}
                   value={activeSlice}
                   onChange={e => gotoSlice(Number(e.target.value))}
-                  className="w-56 accent-blue-600 cursor-pointer"
+                  className="h-8 min-w-24 flex-1 cursor-pointer"
                   aria-label="Time slice"
                 />
-                <div className="text-xs text-gray-700 tabular-nums whitespace-nowrap min-w-[9rem]">
+                <div className="text-xs text-body tabular-nums whitespace-nowrap min-w-[9rem]">
                   {showAll
                     ? `All ${nSlices} slices`
                     : `Slice ${activeSlice + 1}/${nSlices} · ${sliceClock}${elapsedMin != null ? ` · +${elapsedMin}m` : ''}`}
                 </div>
                 <Button
-                  variant={showAll ? 'default' : 'outline'}
+                  variant="outline" aria-pressed={showAll}
                   size="sm"
-                  className="gap-1.5"
+                  className="gap-1.5 aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-primary-hover"
                   onClick={() => { setPlaying(false); setShowAll(true); }}
                   title="Stack every slice (the full prism)"
                 >
@@ -696,9 +692,9 @@ export const PrismIllustration: React.FC = () => {
                   All
                 </Button>
                 <Button
-                  variant={showEnvelope ? 'default' : 'outline'}
+                  variant="outline" aria-pressed={showEnvelope}
                   size="sm"
-                  className="gap-1.5"
+                  className="gap-1.5 aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-primary-hover"
                   onClick={() => setShowEnvelope(v => !v)}
                   title="Translucent solid prism body (lofted through the slice cross-sections)"
                 >

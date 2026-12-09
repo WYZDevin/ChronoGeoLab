@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { addDatasets, addLayers, setLayers, clearAll, removeDataset, removeLayers, setViewState, setSliceCount } from '@/stores/map-slice';
-import type { DeckLayerDescriptor, MapDataset, TrajectorySegment } from '@/interfaces/map-types';
+import type { DeckLayerDescriptor, MapDataset, MapViewState, TrajectorySegment } from '@/interfaces/map-types';
 import { AnalysisResult } from '@/services/analysis-engine';
 import { createVisualizationService } from '@/services/visualization-service';
 import { extractAxesContext, createSharedAxes } from '@/utils/axes-utils';
@@ -11,7 +11,7 @@ import { ToolUtils } from '@/tools/tool-utils';
 
 interface DeckAdapterProps {
   result: AnalysisResult | null;
-  onVisualizationComplete?: () => void;
+  onVisualizationComplete?: (view?: MapViewState) => void;
   appendMode?: boolean;
 }
 
@@ -57,7 +57,7 @@ export const DeckAdapter: React.FC<DeckAdapterProps> = ({
     // Auto-center map on new data
     if (view) dispatch(setViewState(view));
 
-    onVisualizationComplete?.();
+    onVisualizationComplete?.(view);
   }, [result, dispatch, toolOptions]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return null; // Logic component, no UI

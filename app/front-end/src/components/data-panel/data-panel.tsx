@@ -23,7 +23,7 @@ import {
 import { CSVUploadDialog } from '../csv-upload/csv-upload-dialog';
 import { ResearchAreaControl } from '../research-area/research-area-control';
 import { Button } from '../ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
+import { Card, CardContent } from '../ui/card';
 import { Badge } from '../ui/badge';
 import {
   Dialog,
@@ -134,7 +134,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
     setExpandedSources(newExpanded);
   };
 
-  const formatFileSize = (features: number) => {
+  const formatFeatureCount = (features: number) => {
     if (features < 1000) return `${features} features`;
     if (features < 1000000) return `${(features / 1000).toFixed(1)}K features`;
     return `${(features / 1000000).toFixed(1)}M features`;
@@ -184,9 +184,9 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
       case 'uploading':
         return <Loader2 className="w-4 h-4 animate-spin" />;
       case 'success':
-        return <CheckCircle className="w-4 h-4 text-green-600" />;
+        return <CheckCircle className="w-4 h-4 text-success" />;
       case 'error':
-        return <AlertCircle className="w-4 h-4 text-red-600" />;
+        return <AlertCircle className="w-4 h-4 text-destructive" />;
       default:
         return <Upload className="w-4 h-4" />;
     }
@@ -195,13 +195,13 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
   const getUploadStatusColor = () => {
     switch (uploadState.status) {
       case 'uploading':
-        return 'border-blue-300 bg-blue-50';
+        return 'border-primary/40 bg-accent';
       case 'success':
-        return 'border-green-300 bg-green-50';
+        return 'border-success/50 bg-success-surface';
       case 'error':
-        return 'border-red-300 bg-red-50';
+        return 'border-destructive/50 bg-danger-surface';
       default:
-        return 'border-gray-300 hover:border-gray-400';
+        return 'border-input hover:border-primary';
     }
   };
 
@@ -281,22 +281,20 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
   return (
     <div className={`flex flex-col h-full ${className}`}>
       {/* Header */}
-      <div className="p-4 border-b bg-white flex-shrink-0 overflow-visible relative z-50">
-        <div className="flex items-center justify-between mb-3">
+      <div className="max-h-[65%] shrink-0 overflow-y-auto border-b bg-background p-4">
+        <div className="mb-3 flex items-center justify-between pr-9">
           <h2 className="text-lg font-semibold flex items-center gap-2">
             <Database className="w-5 h-5" />
             Data Sources
             {dataSources.length > 0 && (
-              <span className="ml-2 px-2 py-1 text-xs bg-blue-100 text-blue-700 rounded-full">
+              <span className="rounded-sm bg-accent px-2 py-1 text-xs text-primary-hover">
                 {dataSources.length}
               </span>
             )}
           </h2>
           <div className="flex gap-2">
             <Button
-              variant="outline"
               size="sm"
-              className="flex items-center gap-1"
               onClick={() => setShowUploadOptionsDialog(true)}
             >
               <Plus className="w-4 h-4" />
@@ -305,7 +303,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
 
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="flex items-center gap-1">
+                <Button variant="outline" size="sm" aria-label="Project actions" title="Project actions">
                   <MoreVertical className="w-4 h-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -324,7 +322,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={handleClearAll}
-                  className="text-red-600"
+                  className="text-destructive"
                 >
                   <Trash2 className="w-4 h-4 mr-2" />
                   Clear All Data
@@ -353,21 +351,21 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
         {!isCollapsed && (
           <>
         {/* Statistics */}
-        <div className="grid grid-cols-3 gap-2 text-sm">
-          <div className="text-center p-2 bg-gray-50 rounded">
+        <div className="grid grid-cols-3 divide-x rounded-md bg-sidebar text-sm tabular-nums">
+          <div className="p-2 text-center">
             <div className="font-semibold">{dataSources.length}</div>
-            <div className="text-gray-600">Sources</div>
+            <div className="text-muted-foreground">Sources</div>
           </div>
-          <div className="text-center p-2 bg-gray-50 rounded">
+          <div className="p-2 text-center">
             <div className="font-semibold">{selectedIds.length}</div>
-            <div className="text-gray-600">Selected</div>
+            <div className="text-muted-foreground">Selected</div>
           </div>
-          <div className="text-center p-2 bg-gray-50 rounded">
+          <div className="p-2 text-center">
             <div className="flex items-center justify-center gap-1">
               <HardDrive className="w-3 h-3" />
               <span className="font-semibold">{storageInfo.usedMB} MB</span>
             </div>
-            <div className="text-gray-600 text-xs">
+            <div className="text-muted-foreground text-xs">
               {storageInfo.percentUsed.toFixed(0)}% used
             </div>
           </div>
@@ -377,21 +375,21 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
         {dataSources.length > 0 && (
           <div className="mt-3 space-y-2">
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input
                 type="text"
                 placeholder="Search data sources..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                aria-label="Search datasets" className="field w-full pl-9"
               />
             </div>
             <div className="flex items-center gap-2">
-              <SortAsc className="w-4 h-4 text-gray-500" />
+              <SortAsc className="w-4 h-4 text-muted-foreground" />
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as 'name' | 'date' | 'size')}
-                className="text-sm border rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                aria-label="Sort datasets" className="field"
               >
                 <option value="date">Sort by Date (newest first)</option>
                 <option value="name">Sort by Name (A-Z)</option>
@@ -409,10 +407,10 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
                 <div
                   {...getRootProps()}
                   className={`cursor-pointer p-4 border-2 border-dashed rounded-lg text-center transition-all duration-200 ${
-                    isDragActive ? 'border-blue-400 bg-blue-50 scale-105' : 'border-gray-300 hover:border-gray-400'
+                    isDragActive ? 'border-primary bg-accent' : 'border-input hover:border-primary'
                   }`}
                 >
-                  <input {...getInputProps()} />
+                  <input {...getInputProps({ 'aria-label': 'GeoJSON file' })} />
 
                   <div className="flex flex-col items-center space-y-2">
                     {getUploadStatusIcon()}
@@ -421,15 +419,15 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
                       <h4 className="font-medium text-sm mb-1">
                         {isDragActive ? 'Drop your file here' : 'Drag & drop or click to upload'}
                       </h4>
-                      <p className="text-xs text-gray-600 mb-2">
+                      <p className="text-xs text-muted-foreground mb-2">
                         Supports GeoJSON (.json, .geojson) files
                       </p>
 
                       {uploadState.message && (
-                        <div className={`text-xs font-medium ${
-                          uploadState.status === 'error' ? 'text-red-600' :
-                          uploadState.status === 'success' ? 'text-green-600' :
-                          'text-blue-600'
+                        <div role="status" className={`text-xs font-medium ${
+                          uploadState.status === 'error' ? 'text-destructive' :
+                          uploadState.status === 'success' ? 'text-success' :
+                          'text-primary-hover'
                         }`}>
                           {uploadState.message}
                         </div>
@@ -459,64 +457,41 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
       <div className="flex-1 min-h-0 overflow-auto p-4 space-y-3">
         <ResearchAreaControl />
         {dataSources.length === 0 ? (
-          <div className="text-center py-8 text-gray-500">
+          <div className="text-center py-8 text-muted-foreground">
             <Database className="w-12 h-12 mx-auto mb-3 opacity-50" />
             <p className="font-medium">No data sources</p>
-            <p className="text-sm mb-4">Click the "Upload" button above to add your data</p>
+            <p className="text-sm mb-4">Choose Upload to add a CSV or GeoJSON file.</p>
           </div>
         ) : filteredAndSortedDataSources.length === 0 ? (
-          <div className="text-center py-8 text-gray-500">
+          <div className="text-center py-8 text-muted-foreground">
             <Search className="w-12 h-12 mx-auto mb-3 opacity-50" />
             <p className="font-medium">No matching data sources</p>
             <p className="text-sm">Try a different search term</p>
           </div>
         ) : (
           filteredAndSortedDataSources.map((dataSource) => (
-            <Card
-              key={dataSource.id}
-              onClick={() => toggleExpanded(dataSource.id)}
-              className={`cursor-pointer transition-all hover:shadow-md ${
-                selectedIds.includes(dataSource.id) ? 'ring-2 ring-blue-500' : ''
-              }`}
-            >
-              <CardHeader className="pb-2">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-2 flex-1">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.includes(dataSource.id)}
-                      onChange={(e) => {
-                        e.stopPropagation();
-                        handleToggleSelection(dataSource.id);
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                      className="rounded"
-                    />
-                    <Database className="w-4 h-4" />
-                    <div className="flex-1 min-w-0">
-                      <CardTitle className="text-sm truncate">
-                        {dataSource.name}
-                      </CardTitle>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span className="text-xs text-gray-500">
-                          {formatFileSize(dataSource.featureCount)}
-                        </span>
-                        {dataSource.derivedFrom && (
-                          <Badge variant="secondary" className="text-xs">
-                            Derived
-                          </Badge>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </CardHeader>
+            <Card key={dataSource.id} className={selectedIds.includes(dataSource.id) ? 'border-primary bg-accent' : ''}>
+              <div className="flex items-center gap-2 px-3">
+                <input type="checkbox" className="size-4" aria-label={`Select ${dataSource.name}`}
+                  checked={selectedIds.includes(dataSource.id)} onChange={() => handleToggleSelection(dataSource.id)} />
+                <button type="button" aria-expanded={expandedSources.has(dataSource.id)}
+                  onClick={() => toggleExpanded(dataSource.id)}
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-3 text-left hover:bg-sidebar">
+                  <Database className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-label font-semibold" title={dataSource.name}>{dataSource.name}</span>
+                    <span className="text-xs tabular-nums text-muted-foreground">{formatFeatureCount(dataSource.featureCount)}</span>
+                  </span>
+                  {dataSource.derivedFrom && <Badge variant="secondary">Derived</Badge>}
+                  {expandedSources.has(dataSource.id) ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                </button>
+              </div>
 
               {expandedSources.has(dataSource.id) && (
                 <CardContent className="pt-0">
                   <div className="space-y-3 text-sm">
                     {/* Basic Info */}
-                    <div className="space-y-1 text-xs text-gray-600">
+                    <div className="space-y-1 text-xs text-muted-foreground">
                       <div className="flex items-center gap-1">
                         <Calendar className="w-3 h-3" />
                         {new Date(dataSource.createdAt).toLocaleString()}
@@ -545,18 +520,18 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
                     {/* Properties Preview */}
                     {dataSource.data.features.length > 0 && (
                       <div className="border-t pt-2">
-                        <div className="font-medium text-xs mb-2 text-gray-700">Properties</div>
+                        <div className="font-medium text-xs mb-2 text-body">Properties</div>
                         <div className="space-y-1">
                           {Object.entries(dataSource.data.features[0].properties || {}).slice(0, 5).map(([key, value]) => (
                             <div key={key} className="flex items-start gap-2 text-xs">
-                              <span className="font-mono text-gray-600 min-w-[80px]">{key}:</span>
-                              <span className="text-gray-800 truncate flex-1">
+                              <span className="font-mono text-muted-foreground min-w-[80px]">{key}:</span>
+                              <span className="text-foreground truncate flex-1">
                                 {typeof value === 'object' ? JSON.stringify(value) : String(value)}
                               </span>
                             </div>
                           ))}
                           {Object.keys(dataSource.data.features[0].properties || {}).length > 5 && (
-                            <div className="text-xs text-gray-500 italic">
+                            <div className="text-xs text-muted-foreground italic">
                               +{Object.keys(dataSource.data.features[0].properties || {}).length - 5} more properties
                             </div>
                           )}
@@ -567,8 +542,8 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
                     {/* Geometry Type */}
                     {dataSource.data.features.length > 0 && (
                       <div className="border-t pt-2">
-                        <div className="font-medium text-xs mb-1 text-gray-700">Geometry</div>
-                        <div className="text-xs text-gray-600">
+                        <div className="font-medium text-xs mb-1 text-body">Geometry</div>
+                        <div className="text-xs text-muted-foreground">
                           Type: {dataSource.data.features[0].geometry?.type || 'Unknown'}
                         </div>
                       </div>
@@ -583,9 +558,9 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
 
       {/* Footer Actions */}
       {selectedIds.length > 0 && (
-        <div className="p-4 border-t bg-gray-50">
+        <div className="p-4 border-t bg-sidebar">
           <div className="flex items-center justify-between">
-            <span className="text-sm text-gray-600">
+            <span className="text-sm text-muted-foreground">
               {selectedIds.length} selected
             </span>
             <div className="flex gap-2">
@@ -601,7 +576,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
                 size="sm"
                 onClick={() => {
                   if (confirm(`Delete ${selectedIds.length} selected data sources?`)) {
-                    selectedIds.forEach(id => dispatch(removeDataSourceWithCleanup(id) as any));
+                    selectedIds.forEach(id => dispatch(removeDataSourceWithCleanup(id)));
                   }
                 }}
               >
@@ -627,7 +602,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
           <div className="grid gap-3 py-4">
             <Button
               variant="outline"
-              className="w-full justify-start h-auto py-4"
+              className="h-auto w-full justify-start whitespace-normal py-4"
               onClick={() => {
                 setShowUploadOptionsDialog(false);
                 setShowUploadSection(true);
@@ -646,7 +621,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
 
             <Button
               variant="outline"
-              className="w-full justify-start h-auto py-4"
+              className="h-auto w-full justify-start whitespace-normal py-4"
               onClick={() => {
                 setShowUploadOptionsDialog(false);
                 setShowCSVDialog(true);

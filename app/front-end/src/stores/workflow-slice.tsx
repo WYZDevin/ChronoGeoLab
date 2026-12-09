@@ -10,6 +10,7 @@ interface WorkflowHistoryEntry {
     dataSourceId: string;
     fieldMapping: AttributeMapping | null;
     toolOptions: Record<string, any>;
+    executionMode?: ExecutionMode;
     resultDataSourceId?: string;
 }
 
@@ -22,6 +23,7 @@ interface ToolWorkflowState {
     fieldMapping: AttributeMapping | null;
     toolOptions: Record<string, any>;
     executionMode: ExecutionMode | null;
+    runNumber: number;
     history: WorkflowHistoryEntry[];
 }
 
@@ -33,6 +35,7 @@ const initialState: ToolWorkflowState = {
     fieldMapping: null,
     toolOptions: {},
     executionMode: null,
+    runNumber: 0,
     history: []
 };
 
@@ -61,6 +64,7 @@ const workflowSlice = createSlice({
             state.toolOptions = action.payload;
         },
         proceedToVisualization: (state) => {
+            state.runNumber += 1;
             state.currentStep = 'visualization';
         },
         setExecutionMode: (state, action: PayloadAction<ExecutionMode | null>) => {
@@ -101,6 +105,7 @@ const workflowSlice = createSlice({
                 dataSourceId: state.selectedDataSourceId,
                 fieldMapping: state.fieldMapping,
                 toolOptions: { ...state.toolOptions },
+                executionMode: state.executionMode ?? undefined,
                 resultDataSourceId: action.payload.resultDataSourceId
             };
 

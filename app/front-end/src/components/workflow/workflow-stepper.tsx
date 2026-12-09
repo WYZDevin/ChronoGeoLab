@@ -1,90 +1,35 @@
-import React from 'react';
-import { Check } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
 
-type WorkflowStep = 'tool-selection' | 'options' | 'visualization';
+const steps = [
+  { id: 'tool-selection', label: 'Select Tool' },
+  { id: 'options', label: 'Configure' },
+  { id: 'visualization', label: 'Results' },
+] as const;
 
-interface WorkflowStepperProps {
-    currentStep: WorkflowStep;
-    onStepClick?: (step: WorkflowStep) => void;
+type Step = typeof steps[number]['id'];
+
+export default function WorkflowStepper({ currentStep, onStepClick }: {
+  currentStep: Step; onStepClick: (step: Step) => void;
+}) {
+  const current = steps.findIndex(step => step.id === currentStep);
+  return (
+    <nav aria-label="Analysis steps" className="shrink-0 border-b bg-sidebar px-3 py-1.5">
+      <ol className="flex items-center justify-between">
+        {steps.map(({ id, label }, index) => (
+          <li key={id} className="flex items-center">
+            {index > 0 && <ChevronRight aria-hidden="true" className="mr-1 size-3 text-muted-foreground" />}
+            <button type="button" disabled={index >= current} onClick={() => onStepClick(id)}
+              aria-current={index === current ? 'step' : undefined}
+              className="flex min-h-8 items-center gap-1.5 rounded-md px-1 text-xs font-medium text-muted-foreground enabled:hover:bg-accent aria-[current=step]:font-semibold aria-[current=step]:text-primary-hover">
+              {index < current ? <Check className="size-4 text-success" aria-label="Completed" /> :
+                <span className={`grid size-5 place-items-center rounded-sm tabular-nums ${index === current ? 'bg-primary text-white' : 'bg-muted'}`}>
+                  {index + 1}
+                </span>}
+              {label}
+            </button>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
 }
-
-const steps: { id: WorkflowStep; label: string; number: number }[] = [
-    { id: 'tool-selection', label: 'Select Tool', number: 1 },
-    { id: 'options', label: 'Configure', number: 2 },
-    { id: 'visualization', label: 'Results', number: 3 }
-];
-
-const WorkflowStepper: React.FC<WorkflowStepperProps> = ({ currentStep, onStepClick }) => {
-    const currentStepIndex = steps.findIndex(s => s.id === currentStep);
-
-    const getStepState = (stepIndex: number): 'completed' | 'current' | 'upcoming' => {
-        if (stepIndex < currentStepIndex) return 'completed';
-        if (stepIndex === currentStepIndex) return 'current';
-        return 'upcoming';
-    };
-
-    const canNavigateToStep = (stepIndex: number): boolean => {
-        return stepIndex < currentStepIndex;
-    };
-
-    return (
-        <div className="flex items-center justify-center w-full py-4 px-6 bg-white border-b border-gray-200">
-            {steps.map((step, index) => {
-                const state = getStepState(index);
-                const isClickable = canNavigateToStep(index) && onStepClick;
-
-                return (
-                    <React.Fragment key={step.id}>
-                        {/* Step Circle */}
-                        <div
-                            className={`flex items-center ${isClickable ? 'cursor-pointer' : ''}`}
-                            onClick={() => isClickable && onStepClick(step.id)}
-                        >
-                            <div className="flex flex-col items-center">
-                                <div
-                                    className={`
-                                        w-10 h-10 rounded-full flex items-center justify-center font-semibold text-sm
-                                        transition-all duration-200
-                                        ${state === 'completed'
-                                            ? 'bg-green-500 text-white'
-                                            : state === 'current'
-                                            ? 'bg-blue-600 text-white ring-4 ring-blue-100'
-                                            : 'bg-gray-200 text-gray-500'
-                                        }
-                                        ${isClickable ? 'hover:ring-4 hover:ring-blue-100' : ''}
-                                    `}
-                                >
-                                    {state === 'completed' ? (
-                                        <Check className="w-5 h-5" />
-                                    ) : (
-                                        <span>{step.number}</span>
-                                    )}
-                                </div>
-                                <span
-                                    className={`
-                                        mt-2 text-xs font-medium whitespace-nowrap
-                                        ${state === 'current' ? 'text-blue-600' : 'text-gray-600'}
-                                    `}
-                                >
-                                    {step.label}
-                                </span>
-                            </div>
-                        </div>
-
-                        {/* Connector Line */}
-                        {index < steps.length - 1 && (
-                            <div
-                                className={`
-                                    h-0.5 w-16 mx-2 transition-all duration-200
-                                    ${state === 'completed' ? 'bg-green-500' : 'bg-gray-300'}
-                                `}
-                            />
-                        )}
-                    </React.Fragment>
-                );
-            })}
-        </div>
-    );
-};
-
-export default WorkflowStepper;

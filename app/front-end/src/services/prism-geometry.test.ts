@@ -72,6 +72,14 @@ describe('continuous road windows', () => {
     expect(layers.map(l => l.config.prismPart)).toEqual(['ground', 'body', 'axes', 'anchors']);
   });
 
+  it('keeps both endpoint windows in coordinate order on the ground and on the 3D boundaries', () => {
+    const descending: RoadWindow = [25.1, 348.85, 21.4, 345.15, 225465];
+    const frame = drawPrism(junction([descending, ...windows.slice(1)]), DEFAULT_PRISM_VIEW);
+    expect(frame.ground.paths[0].roadWindow).toEqual(descending);
+    expect(frame.body.paths.filter(p => p.roadWindow?.[4] === 225465).map(p => p.roadWindow))
+      .toEqual([descending, descending]);
+  });
+
   it('rejects mismatched geometry and timing arrays', () => {
     expect(() => junction(windows.slice(1))).toThrow(/time windows/);
     expect(() => junction(windows, [2, 3])).toThrow(/road tiers/);
@@ -88,7 +96,7 @@ describe('driving road detail', () => {
     const curtains = drawPrism(result, main);
     expect(curtains.roadSummary).toEqual({ shown: 2, total: 3 });
     expect(curtains.body.faces).toHaveLength(4);
-    expect(curtains.ground.paths.map(p => p.properties?.['Road segment'])).toEqual([0, 1]);
+    expect(curtains.ground.paths.map(p => p.roadWindow?.[4])).toEqual([0, 1]);
     result.metrics.prism_model = 'network-hull';
     const view = { ...main, mode: 'single' as const, slice: 3 };
     const frame = drawPrism(result, view);

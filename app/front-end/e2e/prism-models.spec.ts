@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { WebMercatorViewport } from '@deck.gl/core';
 import { expect, test, type Page } from '@playwright/test';
 import type store from '../src/stores/store';
 
@@ -85,6 +86,27 @@ test('Classic and both road models share anchors and export full time windows', 
   expect(network.summary.shortest_path_sec).toBeCloseTo(400, 5);
   expect(network.features.find((f: GeoJSON.Feature) => f.properties?.edge_id === 2).properties.latest_end_sec).toBeCloseTo(360, 5);
   expect(network.features.filter((f: GeoJSON.Feature) => f.properties?._dataset_type === 'network-slices')).toHaveLength(7);
+  await panel.getByRole('checkbox', { name: 'Network-based STP', exact: true }).uncheck();
+  const road = network.features.find((f: GeoJSON.Feature) => f.properties?.edge_id === 0);
+  const [first, last] = road.geometry.coordinates;
+  const canvas = (await page.locator('#deckgl-overlay').boundingBox())!;
+  const view = await page.evaluate(() => (window as TestWindow).__REDUX_STORE__.getState().map.viewState);
+  const [x, y] = new WebMercatorViewport({ ...view, width: canvas.width, height: canvas.height })
+    .project([(first[0] + last[0]) / 2, (first[1] + last[1]) / 2, 0]);
+  const tooltip = page.getByRole('tooltip').filter({ has: page.getByRole('table', { name: /Road segment 0\b/ }) });
+  await expect(async () => {
+    await page.mouse.move(canvas.x + x + 8, canvas.y + y + 8);
+    await page.mouse.move(canvas.x + x, canvas.y + y);
+    await expect(tooltip).toBeVisible({ timeout: 1200 });
+  }).toPass({ timeout: 6000 });
+  for (const [label, suffix] of [['First', 'start'], ['Last', 'end']]) {
+    const row = tooltip.getByRole('row', { name: new RegExp('^' + label) });
+    for (const [i, field] of ['earliest', 'latest'].entries()) {
+      const ms = Date.UTC(2025, 0, 15, 10) + road.properties[`${field}_${suffix}_sec`] * 1000;
+      await expect(row.locator('time').nth(i)).toHaveAttribute('datetime', new Date(Math.round(ms)).toISOString());
+    }
+    await expect(row.getByRole('cell', { name: road.properties[`dwell_${suffix}_sec`].toFixed(2) + ' s', exact: true })).toBeVisible();
+  }
   await page.getByRole('button', { name: 'Network + Hull', exact: true }).click();
   await expect(panel).toHaveCount(0);
   await expect(page.getByText('junction.geojson')).toBeVisible();
@@ -178,6 +200,13 @@ test('untimed picks require local times and an infeasible rebuild clears the old
   await expect(build).toBeDisabled();
   await page.getByLabel('Anchor A local time').fill('2025-06-01T10:10');
   await page.getByLabel('Anchor B local time').fill('2025-06-01T10:00');
+  const slices = page.getByLabel('Time slices', { exact: true });
+  await slices.fill('');
+  await build.click();
+  await expect(slices).toBeFocused();
+  await expect(slices).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('region', { name: 'Prism result' })).toHaveCount(0);
+  await slices.fill('10');
   await build.click();
   await expect(page.getByRole('region', { name: 'Prism result' })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Anchor A', exact: true })).toContainText('Earlier');

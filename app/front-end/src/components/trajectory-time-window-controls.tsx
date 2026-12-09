@@ -1,3 +1,4 @@
+import { Button } from './ui/button';
 import { useState, type FormEvent } from 'react';
 import type { TrajectoryTimeWindow } from '@/interfaces/map-types';
 import { DAY_MS, type TrajectoryTimeRange } from '@/services/trajectory-time-window';
@@ -27,7 +28,7 @@ function fromInput(input: TimeInput, range: TrajectoryTimeRange): number {
   return range.startMs + (day - 1) * DAY_MS + Date.parse(`1970-01-01T${input.value}Z`);
 }
 
-const inputClass = 'min-w-0 rounded border border-gray-300 dark:border-gray-600 bg-transparent px-1.5 py-1 text-xs';
+const inputClass = 'field px-2 text-xs';
 
 function TimeField({ label, input, aligned, onChange }: {
   label: string;
@@ -91,16 +92,16 @@ function TimeWindowForm({ timeline, active, onChange }: {
 
   return (
     <form onSubmit={apply} className="grid gap-1.5 pt-2" noValidate>
-      <p className="text-xs text-gray-500 dark:text-gray-400">
+      <p className="text-xs text-muted-foreground">
         {range.aligned ? 'Aligned day and time (UTC)' : 'Calendar time (UTC)'}
       </p>
       <TimeField label="Start" input={start} aligned={range.aligned} onChange={setStart} />
       <TimeField label="End" input={end} aligned={range.aligned} onChange={setEnd} />
-      {error && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" className="rounded bg-blue-600 px-2 py-1 text-xs text-white">
+        <Button type="submit" size="sm">
           Apply window
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -117,7 +118,7 @@ export function TrajectoryTimeWindowControls({ timelines, active, onChange }: {
 
   return (
     <details className="border-t border-gray-200 pt-1.5 dark:border-gray-700">
-      <summary className="cursor-pointer text-xs font-medium">
+      <summary className="cursor-pointer py-1 text-xs font-medium">
         {active ? 'Time window active' : 'Time window'}
       </summary>
       {timelines.length > 1 && (
@@ -139,13 +140,13 @@ export function TrajectoryTimeWindowControls({ timelines, active, onChange }: {
         onChange={onChange}
       />
       {active && (
-        <button
-          type="button"
-          className="mt-1.5 rounded border border-gray-300 px-2 py-1 text-xs dark:border-gray-600"
+        <Button
+          type="button" variant="outline" size="sm"
+          className="mt-1.5"
           onClick={() => onChange(null)}
         >
           Clear window
-        </button>
+        </Button>
       )}
     </details>
   );

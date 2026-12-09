@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { removeDataset, setTrajectoryTimeWindow, setViewState } from '@/stores/map-slice';
 import { setAnimationPlaying, setAnimationProgress, setAnimationSpeed, setAnimationMode, setAnimationLoop } from '@/stores/map-slice';
@@ -9,11 +9,14 @@ import { Plus, Minus, Compass, Sun, Moon, Globe, Play, Pause, RotateCcw, Repeat,
 import type { AnimationMode } from '@/interfaces/map-types';
 import { formatAlignedTime } from '@/utils/axes-utils';
 import { getTrajectoryTimeRange } from '@/services/trajectory-time-window';
+import { MapLegend } from './map-legend';
+import { IconButton } from './ui/icon-button';
+import { Button } from './ui/button';
 import { TrajectoryTimeWindowControls } from './trajectory-time-window-controls';
 
 const SPEED_OPTIONS = [0.25, 0.5, 1, 2, 4, 8] as const;
 
-export const MapControls: React.FC = () => {
+export function MapControls({ width }: { width: number }) {
   const dispatch = useAppDispatch();
   const viewState = useAppSelector(s => s.map.viewState);
   const mapStyle = useAppSelector(s => s.settings.defaultMapStyle);
@@ -51,6 +54,8 @@ export const MapControls: React.FC = () => {
     let aligned = true;
     let alignedStart = Infinity;
     for (const ds of Object.values(datasets)) {
+      // Analytical prisms have their own slice controls and timeline.
+      if (ds.prism) continue;
       for (const f of ds.data.features) {
         const t = f.properties?._timestamp as number | undefined;
         if (typeof t === 'number' && isFinite(t)) {
@@ -97,7 +102,15 @@ export const MapControls: React.FC = () => {
 
   const zoomIn = () => dispatch(setViewState({ zoom: Math.min(viewState.zoom + 1, 20) }));
   const zoomOut = () => dispatch(setViewState({ zoom: Math.max(viewState.zoom - 1, 0) }));
-  const resetBearing = () => dispatch(setViewState({ bearing: 0, pitch: 0 }));
+  const lastPitch = useRef(45);
+  const setPerspective = (flat: boolean) => {
+    if (viewState.pitch > 0) lastPitch.current = viewState.pitch;
+    dispatch(setViewState({ pitch: flat ? 0 : lastPitch.current }));
+  };
+  const resetBearing = () => {
+    if (viewState.pitch > 0) lastPitch.current = viewState.pitch;
+    dispatch(setViewState({ bearing: 0, pitch: 0 }));
+  };
 
   const cycleStyle = () => {
     const order: ('light' | 'dark' | 'satellite')[] = ['light', 'dark', 'satellite'];
@@ -146,165 +159,111 @@ export const MapControls: React.FC = () => {
       ? <Globe className="w-4 h-4" />
       : <Sun className="w-4 h-4" />;
 
+  const compact = hasTemporalData && width < 720;
+  const sliceMode = animation.mode === 'window';
+  const pinHelp = pinMode
+    ? 'Turn off pin mode to use Prism Explorer'
+    : 'Pin mode: drop pins on features';
+
   return (
     <>
-      <div className="absolute top-4 left-4 z-10 flex flex-col gap-1">
-        <ControlButton onClick={zoomIn} title="Zoom in">
-          <Plus className="w-4 h-4" />
-        </ControlButton>
-        <ControlButton onClick={zoomOut} title="Zoom out">
-          <Minus className="w-4 h-4" />
-        </ControlButton>
-        <ControlButton onClick={resetBearing} title="Reset bearing & pitch">
-          <Compass className="w-4 h-4" />
-        </ControlButton>
-        <ControlButton onClick={cycleStyle} title={`Map style: ${mapStyle}`}>
-          {styleIcon}
-        </ControlButton>
-        <ControlButton
-          onClick={togglePins}
-          active={pinMode}
-          title={pinMode ? 'Pin mode ON — click a feature to drop a pin, click a pin to remove it (prism disabled). Click to turn off.' : 'Pin mode: drop pins on features'}
-        >
-          <MapPin className="w-4 h-4" />
-        </ControlButton>
-        {pinCount > 0 && (
-          <ControlButton onClick={() => dispatch(clearPins())} title={`Clear ${pinCount} pin${pinCount > 1 ? 's' : ''}`}>
-            <X className="w-4 h-4" />
-          </ControlButton>
-        )}
+      <div role="group" aria-label="Map navigation" className="absolute top-4 left-4 z-10 flex flex-col gap-2">
+        <div className="map-surface flex flex-col divide-y [&_svg]:size-[18px]">
+          <IconButton onClick={zoomIn} title="Zoom in"><Plus /></IconButton>
+          <IconButton onClick={zoomOut} title="Zoom out"><Minus /></IconButton>
+          <IconButton onClick={resetBearing} title="Reset bearing & pitch">
+            <Compass style={{ transform: `rotate(${-viewState.bearing}deg)` }} />
+          </IconButton>
+        </div>
+        <div className="map-surface flex flex-col [&_svg]:size-[18px]">
+          <IconButton onClick={togglePins} title={pinHelp} aria-label="Pin mode" aria-pressed={pinMode}
+            className="aria-pressed:bg-accent aria-pressed:text-primary-hover aria-pressed:ring-1 aria-pressed:ring-primary">
+            <MapPin />
+          </IconButton>
+          {pinCount > 0 && <IconButton onClick={() => dispatch(clearPins())}
+            title={`Clear ${pinCount} pin${pinCount > 1 ? 's' : ''}`}><X /></IconButton>}
+        </div>
+      </div>
+      {pinMode && <div role="status" className="map-surface pointer-events-none absolute top-4 left-16 z-10 max-w-60 p-2 text-xs">
+        Click to place or remove pins. Turn off pin mode to use Prism Explorer.
+      </div>}
+
+      <div className="absolute top-4 right-4 z-10 flex gap-2">
+        <Button variant="ghost" className="map-surface gap-2 text-label capitalize" onClick={cycleStyle}
+          title={`Map style: ${mapStyle}`} aria-label={`Change basemap. Current style: ${mapStyle}`}>
+          {styleIcon}{mapStyle}
+        </Button>
+        <div className="map-surface flex items-center gap-0.5 p-0.5" role="group" aria-label="Perspective">
+          {['2D', '3D'].map(mode => (
+            <button key={mode} type="button" aria-pressed={(viewState.pitch === 0) === (mode === '2D')}
+              onClick={() => setPerspective(mode === '2D')}
+              className="h-8 rounded-md px-3 text-label font-semibold hover:bg-muted aria-pressed:bg-accent aria-pressed:text-primary-hover aria-pressed:ring-1 aria-pressed:ring-primary/40 aria-pressed:ring-inset">
+              {mode}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {hasTemporalData && (
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 bg-white/95 dark:bg-gray-900/95 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200 dark:border-gray-700 px-4 py-3 flex flex-col gap-2 min-w-[380px]">
-          {/* Current time display + slice info + start/end range */}
-          <div className="flex flex-col items-center gap-0.5">
-            {currentTimeLabel && (
-              <div className="text-sm font-mono font-semibold text-gray-800 dark:text-gray-100 tracking-wide">
-                {currentTimeLabel}
+      <div className="pointer-events-none absolute inset-x-4 bottom-9 z-10 flex items-end justify-between gap-3 [&>*]:pointer-events-auto">
+        <MapLegend compact={compact} />
+        {hasTemporalData && (
+          <section aria-label="Time player" className="map-surface max-h-[min(54dvh,440px)] min-w-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 py-2 tabular-nums max-w-[500px]">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <strong className="text-label text-foreground">{currentTimeLabel}</strong>
+              <div className="flex items-center gap-2 text-xs">
+                {sliceLabel && <span>{sliceLabel}</span>}
+                <span className="rounded-sm bg-accent px-1.5 py-0.5 font-medium text-primary-hover">{sliceMode ? 'Slice' : 'Cumulative'}</span>
               </div>
-            )}
-            <div className="flex items-center gap-2">
-              {sliceLabel && (
-                <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
-                  {sliceLabel}
-                </span>
-              )}
-              <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${
-                animation.mode === 'window'
-                  ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
-                  : 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
-              }`}>
-                {animation.mode === 'window' ? 'Slice' : 'Cumulative'}
-              </span>
             </div>
             {playbackRange && (
-              <div className="flex justify-between w-full text-[10px] font-mono text-gray-400 dark:text-gray-500">
+              <div className="flex justify-between gap-3 text-xs text-muted-foreground">
                 <span>{formatPlaybackTime(playbackRange.min)}</span>
-                <span>{formatPlaybackTime(playbackRange.max)}</span>
+                <span className="text-right">{formatPlaybackTime(playbackRange.max)}</span>
               </div>
             )}
-          </div>
-
-          {/* Controls row */}
-          <div className="flex items-center gap-2">
-            {/* Play / Pause */}
-            <button
-              onClick={togglePlay}
-              title={animation.isPlaying ? 'Pause' : 'Play'}
-              className="w-8 h-8 flex-shrink-0 flex items-center justify-center rounded-full bg-blue-600 hover:bg-blue-700 text-white cursor-pointer transition-colors"
-            >
-              {animation.isPlaying
-                ? <Pause className="w-4 h-4" />
-                : <Play className="w-4 h-4 ml-0.5" />}
-            </button>
-
-            {/* Time slider — snaps to slices when sliceCount > 0 */}
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={sliderStep}
-              value={animation.currentProgress}
-              onChange={e => {
-                dispatch(setAnimationPlaying(false));
-                dispatch(setAnimationProgress(parseFloat(e.target.value)));
-              }}
-              className="flex-1 accent-blue-600 cursor-pointer"
-              title={sliceLabel
-                ? sliceLabel
-                : `Progress: ${Math.round(animation.currentProgress * 100)}%`}
-            />
-
-            {/* Mode toggle: progressive / window */}
-            <button
-              onClick={toggleMode}
-              title={animation.mode === 'progressive'
-                ? 'Cumulative mode (showing all up to current time) — click to switch to Slice mode'
-                : 'Slice mode (showing only current time slice) — click to switch to Cumulative mode'}
-              className={`w-7 h-7 flex-shrink-0 flex items-center justify-center rounded cursor-pointer transition-colors ${
-                animation.mode === 'window'
-                  ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-300'
-                  : 'hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400'
-              }`}
-            >
-              {animation.mode === 'window'
-                ? <Layers className="w-3.5 h-3.5" />
-                : <AlignStartVertical className="w-3.5 h-3.5" />}
-            </button>
-
-            {/* Loop toggle */}
-            <button
-              onClick={toggleLoop}
-              title={animation.loop ? 'Loop on — click to disable' : 'Loop off — click to enable'}
-              className={`w-7 h-7 flex-shrink-0 flex items-center justify-center rounded cursor-pointer transition-colors ${
-                animation.loop
-                  ? 'bg-green-100 dark:bg-green-900/40 text-green-600 dark:text-green-300'
-                  : 'hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400'
-              }`}
-            >
-              <Repeat className="w-3.5 h-3.5" />
-            </button>
-
-            {/* Reset */}
-            <button
-              onClick={resetAnim}
-              title={timeWindow ? 'Reset (show time window)' : 'Reset (show all)'}
-              className="w-7 h-7 flex-shrink-0 flex items-center justify-center rounded hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 cursor-pointer transition-colors"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Speed selector row */}
-          <div className="flex items-center justify-center gap-1">
-            <span className="text-[10px] text-gray-400 dark:text-gray-500 mr-1 uppercase tracking-wider">Speed</span>
-            {SPEED_OPTIONS.map(s => (
-              <button
-                key={s}
-                onClick={() => dispatch(setAnimationSpeed(s))}
-                className={`text-xs font-medium px-2 py-0.5 rounded cursor-pointer transition-colors ${
-                  animation.speed === s
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
-                }`}
-              >
-                {s}x
-              </button>
-            ))}
-          </div>
-          {timelines.length > 0 && (
-            <TrajectoryTimeWindowControls
-              timelines={timelines}
-              active={timeWindow}
-              onChange={window => dispatch(setTrajectoryTimeWindow(window))}
-            />
-          )}
-        </div>
-      )}
+            <div className="flex items-center gap-1">
+              <IconButton onClick={togglePlay} title={animation.isPlaying ? 'Pause' : 'Play'} variant="default" className="size-8">
+                {animation.isPlaying ? <Pause /> : <Play />}
+              </IconButton>
+              <input type="range" min={0} max={1} step={sliderStep} value={animation.currentProgress}
+                aria-label="Playback time" aria-valuetext={currentTimeLabel ?? sliceLabel ?? undefined}
+                onChange={e => {
+                  dispatch(setAnimationPlaying(false));
+                  dispatch(setAnimationProgress(e.target.valueAsNumber));
+                }}
+                className="mx-1 h-8 min-w-0 flex-1 cursor-pointer"
+                title={sliceLabel ?? `Progress: ${Math.round(animation.currentProgress * 100)}%`} />
+              <IconButton onClick={toggleMode} aria-pressed={sliceMode} aria-label="Slice mode"
+                title={sliceMode ? 'Slice mode — switch to Cumulative mode' : 'Cumulative mode — switch to Slice mode'}
+                className="size-8 aria-pressed:bg-accent aria-pressed:text-primary-hover">
+                {sliceMode ? <Layers /> : <AlignStartVertical />}
+              </IconButton>
+              <IconButton onClick={toggleLoop} aria-pressed={animation.loop} aria-label="Loop playback"
+                title={animation.loop ? 'Loop on — click to disable' : 'Loop off — click to enable'}
+                className="size-8 aria-pressed:bg-accent aria-pressed:text-primary-hover"><Repeat /></IconButton>
+              <IconButton onClick={resetAnim} title={timeWindow ? 'Reset (show time window)' : 'Reset (show all)'}
+                className="size-8"><RotateCcw /></IconButton>
+            </div>
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Playback speed">
+              <span className="mr-1 text-xs text-muted-foreground">Speed</span>
+              {SPEED_OPTIONS.map(speed => (
+                <button key={speed} type="button" aria-pressed={animation.speed === speed}
+                  onClick={() => dispatch(setAnimationSpeed(speed))}
+                  className="h-8 min-w-8 rounded-md px-2 text-xs font-medium hover:bg-muted aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+                  {speed}x
+                </button>
+              ))}
+            </div>
+            {timelines.length > 0 && (
+              <TrajectoryTimeWindowControls timelines={timelines} active={timeWindow}
+                onChange={window => dispatch(setTrajectoryTimeWindow(window))} />
+            )}
+          </section>
+        )}
+      </div>
     </>
   );
-};
+}
 
 /**
  * Format a timestamp for display — always includes year.
@@ -319,31 +278,6 @@ function formatTimestamp(ms: number): string {
     minute: '2-digit',
     second: '2-digit',
     hour12: false,
+    timeZoneName: 'short',
   });
-}
-
-function ControlButton({
-  onClick,
-  title,
-  children,
-  active = false,
-}: {
-  onClick: () => void;
-  title: string;
-  children: React.ReactNode;
-  active?: boolean;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      title={title}
-      className={`w-8 h-8 flex items-center justify-center backdrop-blur-sm rounded-md shadow border cursor-pointer transition-colors ${
-        active
-          ? 'bg-emerald-500 hover:bg-emerald-600 border-emerald-600 text-white'
-          : 'bg-white/90 dark:bg-gray-900/90 hover:bg-gray-100 dark:hover:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300'
-      }`}
-    >
-      {children}
-    </button>
-  );
 }

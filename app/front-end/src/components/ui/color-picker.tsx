@@ -40,7 +40,7 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({ color, onChange }) => 
     <Popover.Root>
       <Popover.Trigger asChild>
         <button
-          className="w-6 h-6 rounded border border-gray-300 shadow-sm cursor-pointer flex-shrink-0 hover:ring-2 hover:ring-offset-1 hover:ring-blue-400 transition-all"
+          className="size-8 rounded-md border border-input cursor-pointer flex-shrink-0 hover:ring-2 hover:ring-offset-1 hover:ring-blue-400 transition-all"
           style={{ backgroundColor: rgbToHex(color) }}
           title="Pick color"
         />
@@ -67,7 +67,8 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({ color, onChange }) => 
               onChange={handleInputChange}
               onFocus={e => e.target.select()}
               maxLength={7}
-              className="flex-1 text-xs font-mono border border-gray-200 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-blue-400"
+              className="field min-w-0 flex-1 font-mono text-xs"
+              aria-label="Hex color"
               placeholder="#rrggbb"
             />
           </div>

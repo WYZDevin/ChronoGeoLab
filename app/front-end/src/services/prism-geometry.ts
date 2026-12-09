@@ -2,6 +2,7 @@ import type {
   Color, Marks, Position, PrismDrawing, PrismResult, PrismView, RoadWindow, VertexWindow,
 } from '@/interfaces/prism';
 import { hasRoadDetail, isNetworkModel } from '@/interfaces/prism';
+import { formatPrismTime } from '@/utils/prism-time';
 import { convexHull, loftPrism, resampleConvexRing, SURFACE_RING_RES } from './prism-hull';
 import { compactSheet, displayRoads } from './prism-road-display';
 
@@ -9,15 +10,13 @@ const EPS = 1e-6;
 const at = (p: number[], z: number): Position => [p[0], p[1], z];
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const marks = (): Marks => ({ faces: [], paths: [], points: [] });
-const teal: Color = [0, 132, 123, 220];
-const blue: Color = [39, 94, 195, 215];
+export const prismBoundaryColors = {
+  earliest: [0, 132, 123, 220] as Color,
+  latest: [39, 94, 195, 215] as Color,
+};
+const { earliest: teal, latest: blue } = prismBoundaryColors;
 const low: Color = [6, 155, 136, 76];
 const high: Color = [63, 92, 207, 76];
-
-const clock = new Intl.DateTimeFormat(undefined, { hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-export function formatPrismTime(ms: number) {
-  return clock.format(Math.round(ms));
-}
 
 /** Both bounds are affine on each returned fragment. Intersect the two
  * half-intervals at the SAME position, keeping zero-width point solutions. */
@@ -283,19 +282,14 @@ export function drawPrism(result: PrismResult, view: PrismView, onlySlice = fals
       for (let i = 0; i < windows.length; i++) {
         if (sequence++ % stride !== 0) continue;
         const [p, q] = g.coordinates[i];
-        const [ea, la, eb, lb, id] = windows[i];
-        const properties = {
-          'Road segment': id < 0 ? 'Anchor access' : id,
-          'Earliest arrival at ends': [ea, eb].map(v => formatPrismTime(a.timestamp + v * 1000)).join(' → '),
-          'Latest departure at ends': [la, lb].map(v => formatPrismTime(a.timestamp + v * 1000)).join(' → '),
-          'Available activity (min)': [la - ea, lb - eb].map(v => (v / 60).toFixed(2)).join(' → '),
-        };
-        ground.paths.push({ coords: [at(p, 0), at(q, 0)], color: [30, 103, 108, 155], properties });
+        const roadWindow = windows[i];
+        const [ea, la, eb, lb] = roadWindow;
+        ground.paths.push({ coords: [at(p, 0), at(q, 0)], color: [30, 103, 108, 155], roadWindow });
         if (!continuous || envelope) continue;
         const l = at(p, z(ea)), r = at(q, z(eb)), u = at(q, z(lb)), v = at(p, z(la));
         curtain(body, l, r, u, v, curtainColor);
-        body.paths.push({ coords: [l, r], color: teal, properties });
-        if (la - ea > EPS || lb - eb > EPS) body.paths.push({ coords: [v, u], color: blue, properties });
+        body.paths.push({ coords: [l, r], color: teal, roadWindow });
+        if (la - ea > EPS || lb - eb > EPS) body.paths.push({ coords: [v, u], color: blue, roadWindow });
       }
       continue;
     }

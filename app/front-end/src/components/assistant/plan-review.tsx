@@ -13,7 +13,7 @@ interface ReviewProps {
   onDiscard: () => void;
 }
 
-const input = 'mt-1 block h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-sm font-normal text-slate-900';
+const input = 'field mt-1 block w-full';
 
 function Field({ label, value, fields, empty, onChange }: {
   label: string; value: string; fields: Column[]; empty: string; onChange: (ref: string) => void;
@@ -59,12 +59,12 @@ function GridSettings({ options, onChange }: {
   onChange: (changes: Partial<GridAction['options']>) => void;
 }) {
   return <div className="space-y-3 border-t pt-3">
-    <div className="grid grid-cols-2 gap-3">
+    <div className="grid grid-cols-2 items-end gap-3">
       <label>Cell size (meters)
         <input className={input} type="number" min={0} max={100000} step="any"
           value={Number.isFinite(options.cellSizeMeters) ? options.cellSizeMeters : ''}
           onChange={e => onChange({ cellSizeMeters: e.target.valueAsNumber })} />
-        <span className="text-xs text-slate-500">0 selects a size from the data.</span>
+        <span className="text-xs text-muted-foreground">0 selects a size from the data.</span>
       </label>
       <label>Time slice method
         <select className={input} value={options.timeSliceMethod}
@@ -110,16 +110,16 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
     invalid = e instanceof Error ? e.message : 'Review these settings.';
   }
   return (
-    <section aria-label="Review analysis" className="rounded-xl border border-indigo-200 bg-white shadow-sm">
-      <div className="border-b border-indigo-100 bg-indigo-50/60 px-4 py-3 rounded-t-xl">
-        <h3 className="flex items-center gap-2 font-semibold text-indigo-950"><MapPin size={16} /> {tool?.name ?? 'Review analysis'}</h3>
-        <p className="mt-1 text-xs text-slate-600 break-words">
+    <section aria-label="Review analysis" className="border-t bg-background">
+      <div className="bg-accent px-3 py-3">
+        <h3 className="flex items-center gap-2 font-semibold text-foreground"><MapPin size={16} /> {tool?.name ?? 'Review analysis'}</h3>
+        <p className="mt-1 text-xs text-muted-foreground break-words">
           {context.source.name} · {context.source.featureCount.toLocaleString()} points
           {context.area && ' · Clip to active research area'}
         </p>
       </div>
-      <fieldset disabled={busy} className="space-y-3 p-4 text-sm text-slate-700">
-        <div className="grid grid-cols-2 gap-3">
+      <fieldset disabled={busy} className="min-w-0 space-y-3 py-4 text-label text-body">
+        <div className="grid grid-cols-2 items-end gap-3">
           <Field label="Timestamp" fields={fields} empty="Select a column" value={action.attributes.time}
             onChange={time => onChange({ ...action, attributes: { time } })} />
           <Field label="Group by" fields={fields} empty="One trajectory" value={o.userIdField}
@@ -138,7 +138,7 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
           </label>
           {o.showAxes && <label className="flex items-center gap-2">
             Labels
-            <select className="rounded border p-1" value={o.timeBreaks}
+            <select className="field" value={o.timeBreaks}
               onChange={e => patchDisplay({ timeBreaks: e.target.value as Options['timeBreaks'] })}>
               {['auto', '1h', '4h', '12h', '24h'].map(v => <option key={v} value={v}>{v}</option>)}
             </select>
@@ -151,7 +151,7 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
         {trajectory?.options.visualizeStay && <div className="space-y-3">
           <Field label="Stay label" fields={fields} empty="Detect from GPS (Trackintel)" value={trajectory.options.stayField}
             onChange={stayField => patchTrajectory({ stayField })} />
-          {!trajectory.options.stayField && <div className="grid grid-cols-2 gap-3">
+          {!trajectory.options.stayField && <div className="grid grid-cols-2 items-end gap-3">
             <label>Departure distance (meters)
               <input className={input} type="number" min={1} step="any"
                 value={Number.isFinite(trajectory.options.stayDistanceThreshold) ? trajectory.options.stayDistanceThreshold : ''}
@@ -163,7 +163,7 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
               Include last stay
             </label>
           </div>}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 items-end gap-3">
             <label>Minimum stay (minutes)
               <input className={input} type="number" min={1} max={525600} step="any"
                 value={Number.isFinite(trajectory.options.minStayMinutes) ? trajectory.options.minStayMinutes : ''}
@@ -175,7 +175,7 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
                 onChange={e => patchTrajectory({ timeWindow: e.target.valueAsNumber / 60 })} />
             </label>
           </div>
-          <p className="text-xs text-slate-500">{trajectory.options.stayField
+          <p className="text-xs text-muted-foreground">{trajectory.options.stayField
             ? 'A longer gap closes the stay at the last matching label.'
             : 'The first point at or beyond the distance sets the end time. A longer gap discards an unconfirmed stay. Include last stay keeps a qualifying final stop without a recorded departure.'}</p>
         </div>}
@@ -184,13 +184,13 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
         {trajectory && previous?.toolId === TRAJECTORY && <p className="rounded-md bg-indigo-50 p-2 text-xs text-indigo-900 break-words">
           {changes(trajectory, previous, fields)}
         </p>}
-        <p className="text-xs leading-5 text-slate-600">
+        <p className="text-xs leading-5 text-muted-foreground">
           Run sends the selected data{context.area ? ' and research area' : ''} to the GIS backend.
           {previous ? ' This replaces the last assistant result.' : ' This adds a new map result.'}
         </p>
-        {invalid && <p role="alert" className="text-sm text-amber-800">{invalid}</p>}
+        {invalid && <p role="alert" className="text-sm text-warning">{invalid}</p>}
         <div className="flex gap-2">
-          <Button disabled={!!invalid || busy} onClick={onRun} className="bg-indigo-600 hover:bg-indigo-700">
+          <Button disabled={!!invalid || busy} onClick={onRun}>
             <Play size={14} className="mr-2" /> Run analysis
           </Button>
           <Button variant="ghost" onClick={onDiscard}>Discard plan</Button>
