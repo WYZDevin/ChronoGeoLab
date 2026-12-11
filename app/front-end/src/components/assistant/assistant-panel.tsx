@@ -2,14 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Database, Loader2, Sparkles, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import store, { useAppSelector } from '@/stores/store';
+import { clearAnchors } from '@/stores/map-slice';
+import { startPlannedPrism } from '@/stores/prism-explorer-slice';
 import { selectActiveResearchArea } from '@/stores/research-area-slice';
 import { backendApiService } from '@/services/backend-api-service';
 import {
-  makeRequest, preset, readReply, TRAJECTORY, describeDataset, type Action,
+  makeRequest, preset, readReply, PRISM, TRAJECTORY, describeDataset, type Action,
 } from '@/services/assistant/contracts';
 import { destination, discoverSettings, settingsIssue, type AssistantSettings } from '@/services/assistant/configuration';
-import { bindContext, checkContext, CommandDispatcher, listTools, type Context, type Receipt } from '@/services/assistant/dispatcher';
-import { PlanReview } from './plan-review';
+import { bindContext, canUseDataset, checkContext, CommandDispatcher, listTools, type Context, type Receipt } from '@/services/assistant/dispatcher';
+import { PlanReview, PrismPlanReview } from './plan-review';
 import { AIConfiguration } from './ai-configuration';
 
 interface Props {
@@ -41,13 +43,15 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
   const [error, setError] = useState('');
   const [settings, setSettings] = useState<AssistantSettings>();
   const model = settings && destination(settings);
-  const offered = analysisTools.filter(tool => model?.availableTools.includes(tool.id));
+  const fields = useMemo(() => source ? describeDataset(source) : [], [source]);
+  const hasDataset = canUseDataset(source, fields);
+  const offered = analysisTools.filter(tool => (hasDataset || tool.id === PRISM) && model?.availableTools.includes(tool.id));
+  const canPlanPrism = offered.some(tool => tool.id === PRISM);
   const ready = settings && !settingsIssue(settings) && offered.length > 0;
   const [refresh, setRefresh] = useState(0);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState('');
   const task = useRef<AbortController>();
-  const fields = useMemo(() => source ? describeDataset(source) : [], [source]);
 
   useEffect(() => {
     setConsent(false);
@@ -108,7 +112,7 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
   }
 
   function propose() {
-    if (!source || !model || !settings || !ready || !consent) return;
+    if (!model || !settings || !ready || !consent) return;
     setConsent(false);
     void perform('Preparing settings', async signal => {
       const context = bindContext(store.getState(), source);
@@ -130,7 +134,7 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
   }
 
   function localPlan(stays?: boolean) {
-    if (!source || task.current) return;
+    if (!hasDataset || task.current) return;
     setError('');
     setNotice('');
     setQuestion('');
@@ -146,15 +150,39 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
   }
 
   function run() {
-    if (!review) return;
+    if (!review || review.action.toolId === PRISM) return;
+    const { action, context } = review;
     void perform('Running on the GIS backend', async signal => {
-      const receipt = await commands.run(review.action, review.context, signal);
+      const receipt = await commands.run(action, context, signal);
       signal.throwIfAborted();
       setLast(receipt);
       setUndoable(true);
       setQuestion('');
       setReview(undefined);
     });
+  }
+
+  function openPrism() {
+    if (!review || review.action.toolId !== PRISM) return;
+    try {
+      const state = store.getState();
+      checkContext(state, review.context);
+      if (state.pin.pinMode) throw new Error('Turn off Pin mode on the map to open Prism Explorer.');
+      if (state.prismExplorer.mode !== 'idle') throw new Error('Close the current Prism Explorer first.');
+      const anchors = state.map.selectedAnchors;
+      store.dispatch(startPlannedPrism({ params: review.action.options, anchors }));
+      if (anchors.some(Boolean)) store.dispatch(clearAnchors());
+      setReview(undefined);
+      setQuestion('');
+      setError('');
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+
+  function discard() {
+    setReview(undefined);
+    setError('');
   }
 
   function locate() {
@@ -196,8 +224,10 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
           <p role="status">Checking model availability…</p>}
         {!sources.length ? <div className="bg-background px-3 py-6 text-center">
           <Database className="mx-auto mb-3 text-assistant" size={26} />
-          <h3 className="font-semibold text-base">Add point data to get started</h3>
-          <p className="mt-1 mb-4 text-muted-foreground">Use a CSV or GeoJSON file with GPS points and timestamps.</p>
+          <h3 className="font-semibold text-base">{canPlanPrism ? 'Use two timed map anchors' : 'Add point data to get started'}</h3>
+          <p className="mt-1 mb-4 text-muted-foreground">{canPlanPrism
+            ? 'A prism uses two timed map anchors. Upload point data for trajectory and grid analyses.'
+            : 'Use a CSV or GeoJSON file with GPS points and timestamps.'}</p>
           <Button onClick={onUpload}>Open data sources</Button>
         </div> : <label className="block font-medium">
           Analysis dataset
@@ -230,12 +260,12 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
             <Button size="sm" variant="ghost" disabled={!!busy} onClick={reset} title="Keep current layers and clear the previous undo step">Start new analysis</Button>
           </div>}
         </section>}
-        {source && !review && <>
+        {(source || canPlanPrism) && !review && <>
           {model && <section className="space-y-3 border-y py-4">
             <h3 className="font-semibold">{last ? 'Adjust the last run' : 'Describe the map you want'}</h3>
             <textarea aria-label="Analysis question" maxLength={2000} rows={3} disabled={disabled}
               className="field block w-full resize-y p-3"
-              placeholder={last ? 'What would you like to change?' : 'Visualize the data in 3D.'}
+              placeholder={last ? 'What would you like to change?' : hasDataset ? 'Visualize the data in 3D.' : 'Build a walking prism with 12 time slices.'}
               value={question} onChange={e => { setQuestion(e.target.value); setConsent(false); }} />
             {offered.length > 0 ? <p className="text-xs text-muted-foreground">
               Available tools · {offered.map(tool => tool.name).join(' · ')}
@@ -244,7 +274,7 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
               <summary className="cursor-pointer">What the model receives</summary>
               <p className="my-2">Your question as written, anonymous column roles and the last confirmed settings. Keep personal details out of the question.</p>
               <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2">
-                {JSON.stringify({ question: question.trim(), fields: fields.map(({ ref, kind, role }) => ({ ref, kind, role })), previous: last?.action ?? null }, null, 2)}
+                {JSON.stringify({ question: question.trim(), fields: hasDataset ? fields.map(({ ref, kind, role }) => ({ ref, kind, role })) : [], previous: last?.action ?? null }, null, 2)}
               </pre>
             </details>
             <label className="flex items-start gap-2 text-xs leading-5 text-body">
@@ -254,7 +284,7 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
             <Button disabled={disabled || !question.trim() || !consent || !ready}
               onClick={propose}>Prepare plan</Button>
           </section>}
-          {hasTrajectory && <section className="space-y-2">
+          {hasTrajectory && hasDataset && <section className="space-y-2">
             <h3 className="text-label font-semibold text-muted-foreground">Local presets · No model call</h3>
             <div className="flex gap-2">
               <Button variant="outline" disabled={disabled} onClick={() => localPlan(false)}>3D path</Button>
@@ -263,9 +293,10 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
           </section>}
         </>}
         {notice && <p role="status" className="rounded-lg border bg-white p-3 break-words">{notice}</p>}
-        {review && <PlanReview context={review.context} action={review.action} previous={last?.action}
-          busy={disabled} onChange={action => setReview({ ...review, action })} onRun={run}
-          onDiscard={() => { setReview(undefined); setError(''); }} />}
+        {review && (review.action.toolId === PRISM
+          ? <PrismPlanReview action={review.action} busy={disabled} onOpen={openPrism} onDiscard={discard} />
+          : <PlanReview context={review.context} action={review.action} previous={last?.action}
+            busy={disabled} onChange={action => setReview({ ...review, action })} onRun={run} onDiscard={discard} />)}
         {error && <p role="alert" className="rounded-md bg-danger-surface p-3 break-words text-destructive">{error}</p>}
         {busy && <div className="sticky bottom-0 flex items-center justify-between gap-2 border-t bg-background py-3">
           <span role="status" className="flex items-center gap-2"><Loader2 size={15} className="animate-spin" /> {busy}…</span>

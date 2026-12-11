@@ -1,7 +1,7 @@
 import type { RootState } from './store';
 import { createSelector, createSlice, PayloadAction } from '@reduxjs/toolkit';
 import type { PrismView } from '@/interfaces/prism';
-import type { PrismAnchorSlot, SelectedAnchor } from '@/interfaces/map-types';
+import type { PrismAnchorPair, PrismAnchorSlot, SelectedAnchor } from '@/interfaces/map-types';
 
 export type PrismExplorerMode = 'idle' | 'selectingA' | 'selectingB' | 'ready' | 'computing';
 
@@ -85,6 +85,14 @@ const prismExplorerSlice = createSlice({
       state.anchorB = null;
     },
 
+    startPlannedPrism(state, action: PayloadAction<{ params: Partial<PrismParams>; anchors: PrismAnchorPair }>) {
+      const { params, anchors: [a, b] } = action.payload;
+      state.params = { ...initialState.params, ...params, prismMode: 'network-hull' };
+      state.anchorA = a;
+      state.anchorB = b;
+      state.mode = a ? (b ? 'ready' : 'selectingB') : 'selectingA';
+    },
+
     setAnchorA(state, action: PayloadAction<SelectedAnchor>) {
       state.anchorA = action.payload;
       state.mode = state.anchorB ? 'ready' : 'selectingB';
@@ -143,6 +151,7 @@ const prismExplorerSlice = createSlice({
 
 export const {
   startExplorer,
+  startPlannedPrism,
   setAnchorA,
   setAnchorB,
   swapAnchors,

@@ -1,19 +1,45 @@
 import { Button } from '@/components/ui/button';
 import { MapPin, Play } from 'lucide-react';
-import { TRAJECTORY, validateAction, type Action, type GridAction, type Options, type Column, type TrajectoryAction } from '@/services/assistant/contracts';
+import { TRAJECTORY, validateAction, type DataAction, type GridAction, type Options, type Column, type PrismAction, type TrajectoryAction } from '@/services/assistant/contracts';
 import type { Context } from '@/services/assistant/dispatcher';
 
 interface ReviewProps {
   context: Context;
-  action: Action;
-  previous?: Action;
+  action: DataAction;
+  previous?: DataAction;
   busy: boolean;
-  onChange: (action: Action) => void;
+  onChange: (action: DataAction) => void;
   onRun: () => void;
   onDiscard: () => void;
 }
 
 const input = 'field mt-1 block w-full';
+
+export function PrismPlanReview({ action, busy, onOpen, onDiscard }: {
+  action: PrismAction; busy: boolean; onOpen: () => void; onDiscard: () => void;
+}) {
+  const { speedMode, customSpeed, speedAdjustment, speedFactor, timeSlices, minActivityMinutes } = action.options;
+  const profile = speedMode === 'custom' ? `${customSpeed} km/h` : speedMode;
+  const adjustment = speedAdjustment === 'manual' ? `×${speedFactor}` : speedAdjustment === 'auto' ? 'Automatic' : 'Free-flow speeds';
+  return (
+    <section aria-label="Review analysis" className="space-y-3 border-t bg-background py-3">
+      <h3 className="flex items-center gap-2 font-semibold text-foreground"><MapPin size={16} /> Space-Time Prism</h3>
+      <dl className="grid grid-cols-2 gap-2 text-label">
+        <dt>Travel mode</dt><dd className="capitalize">{profile}</dd>
+        {speedMode !== 'custom' && <><dt>Speed adjustment</dt><dd>{adjustment}</dd></>}
+        <dt>Minimum activity</dt><dd>{minActivityMinutes} min</dd>
+        <dt>Time slices</dt><dd>{timeSlices}</dd>
+      </dl>
+      <p className="text-xs text-muted-foreground">
+        Check two timed anchors and the settings in Prism Explorer, then choose Start Building to run the analysis.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={busy} onClick={onOpen}>Open Prism Explorer</Button>
+        <Button variant="ghost" disabled={busy} onClick={onDiscard}>Discard plan</Button>
+      </div>
+    </section>
+  );
+}
 
 function Field({ label, value, fields, empty, onChange }: {
   label: string; value: string; fields: Column[]; empty: string; onChange: (ref: string) => void;
@@ -113,10 +139,10 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
     <section aria-label="Review analysis" className="border-t bg-background">
       <div className="bg-accent px-3 py-3">
         <h3 className="flex items-center gap-2 font-semibold text-foreground"><MapPin size={16} /> {tool?.name ?? 'Review analysis'}</h3>
-        <p className="mt-1 text-xs text-muted-foreground break-words">
+        {context.source && <p className="mt-1 text-xs text-muted-foreground break-words">
           {context.source.name} · {context.source.featureCount.toLocaleString()} points
           {context.area && ' · Clip to active research area'}
-        </p>
+        </p>}
       </div>
       <fieldset disabled={busy} className="min-w-0 space-y-3 py-4 text-label text-body">
         <div className="grid grid-cols-2 items-end gap-3">

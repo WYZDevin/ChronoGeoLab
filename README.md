@@ -124,7 +124,7 @@ permission before redistributing them.
 
 ### AI Assistant preview
 
-Open **AI Assistant** to describe the map you want. The model chooses a 3D trajectory, space-time kernel density or a point-count cube and prepares the parameters for review. Open **AI configuration**, enter a [personal OpenRouter key](https://openrouter.ai/settings/keys) and choose a model that supports tool calling. The app remembers the key on your device until you clear it. Each approved question sends it through the displayed GIS backend to OpenRouter, along with the question, anonymous field roles and previous settings. See [setup, privacy and the test dataset](docs/guide/assistant.md).
+Open **AI Assistant** to describe the map you want. The model prepares settings for a 3D trajectory, space-time kernel density, a point-count cube, or a space-time prism. For a prism, use **Open Prism Explorer** to confirm the map anchors and run the analysis. Open **AI configuration**, enter a [personal OpenRouter key](https://openrouter.ai/settings/keys) and choose a model that supports tool calling. The app remembers the key on your device until you click **Clear key**. Each approved question sends it through the displayed GIS backend to OpenRouter, along with the question, anonymous field roles and previous settings. See [setup, privacy and the test dataset](docs/guide/assistant.md).
 
 ## Windows desktop preview
 

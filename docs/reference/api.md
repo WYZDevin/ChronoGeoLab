@@ -175,7 +175,7 @@ display height in their attributes. The collection also carries `settings`, `sum
 
 ### `GET /api/v1/assistant/capabilities`
 
-Without a query this endpoint describes the server-managed connection. Use `provider=openrouter` to discover support for a personal key. Each mode returns `{"version":1,"enabled":false}` if model planning is unavailable. When enabled the response adds `provider` (host), `model`, `requiresToken`, `availableTools` and `target` for the configured destination. Add `tools=multi` to advertise `time-geography`, `stkde` and `space-time-cube`. Existing clients receive only `time-geography`. This request does not check upstream connectivity. See [AI Assistant setup](../guide/assistant.md).
+Without a query this endpoint describes the server-managed connection. Use `provider=openrouter` to discover support for a personal key. Each mode returns `{"version":1,"enabled":false}` if model planning is unavailable. When enabled the response adds `provider` (host), `model`, `requiresToken`, `availableTools` and `target` for the configured destination. Add `tools=multi` to advertise `time-geography`, `stkde` and `space-time-cube`. Add `prism=1` alongside `tools=multi` to include `space-time-prism`. The default list contains `time-geography`. This request does not check upstream connectivity. See [AI Assistant setup](../guide/assistant.md).
 
 For personal key discovery, a disabled response can include `reason`. The value `disabled` means the server has turned off model access. The value `access_token_required` means the request came from outside loopback and the server has no assistant access token configured.
 
@@ -202,7 +202,7 @@ For a personal OpenRouter request, set `X-Assistant-Target: openrouter:<provider
 }
 ```
 
-Send one dataset and 1–128 unique field aliases (`f1` through `f999`). Field roles are `time`, `trajectory_id`, `stay_label` or `other`. Kinds are `datetime`, `number`, `category` or `unknown`. The optional `previous` field holds the last confirmed action in this same context. Unknown properties and raw data are rejected. Question length is 1–2,000 characters. The body limit is 64 KiB.
+For trajectory and grid requests, send one dataset and 1–128 unique field aliases (`f1` through `f999`). Field roles are `time`, `trajectory_id`, `stay_label` or `other`. Kinds are `datetime`, `number`, `category` or `unknown`. The optional `previous` field holds the last confirmed action in this same context. Unknown properties and raw data are rejected. Question length is 1–2,000 characters. The body limit is 64 KiB.
 
 ```json
 {
@@ -228,6 +228,8 @@ Send one dataset and 1–128 unique field aliases (`f1` through `f999`). Field r
 A blank `attributes.time` requires local field selection before execution. Optional grouping and stay label fields may be blank. In the plan, `timeWindow` is in **hours** and `minStayMinutes` is in **minutes**. The browser resolves aliases and converts the gap to **milliseconds** only when submitting a separately confirmed GIS request. `clarify` and `unsupported` responses replace `action` with a plain-text `message`. All success responses echo `version` and `requestId`.
 
 The planning request lists which advertised tools the client can run in `availableTools`. The model selects one of those tools. Grid plans (`stkde` and `space-time-cube`) use `cellSizeMeters` (0 for automatic), `timeSlices` (1–240), `timeSliceMethod` (`equal_interval`, `equal_count` or `fixed_duration`), `sliceDurationHours`, and `groundProjection` alongside the common grouping and display settings. The browser maps `timeSlices` to `nTimeSlices` for STKDE execution. It submits uploaded rows only to the separate GIS execution endpoint.
+
+When `availableTools` contains only `space-time-prism`, `datasets` can be `[]`. A prism action contains `name`, `toolId` and `options`. The options are `speedMode`, `customSpeed` (1–120 km/h), `timeSlices` (2–30), `minActivityMinutes` (0–120), `speedAdjustment`, and `speedFactor` (0.25–1.50). The client supplies local anchors and any road data separately to the GIS execution endpoint after review.
 
 Assistant errors contain `code`, `message`, `retryable` and `requestId` (empty before validation). Status codes are 403 for origin, access or destination mismatch, 413 for missing or excessive content length, 422 for invalid input, 429 for request limits, 502 for upstream failures or invalid tool calls, 503 when disabled and 504 on timeout. OpenRouter failures use `openrouter_error` with sanitized messages. They can also return 400 for unsupported parameters, 401 for a rejected key, 402 for insufficient credit, 403 for a provider policy restriction and 404 for a missing compatible endpoint. Responses use `Cache-Control: no-store`.
 

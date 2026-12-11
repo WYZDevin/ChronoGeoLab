@@ -5,7 +5,8 @@ import { toolRegistry } from '@/utils/tool-registry';
 import { ToolUtils } from '@/tools/tool-utils';
 
 export const TRAJECTORY = 'time-geography';
-export const ASSISTANT_TOOLS = [TRAJECTORY, 'stkde', 'space-time-cube'] as const;
+export const PRISM = 'space-time-prism';
+export const ASSISTANT_TOOLS = [TRAJECTORY, 'stkde', 'space-time-cube', PRISM] as const;
 const toolIdSchema = z.enum(ASSISTANT_TOOLS);
 export type AssistantToolId = z.infer<typeof toolIdSchema>;
 const toolList = z.array(toolIdSchema).min(1).max(ASSISTANT_TOOLS.length)
@@ -49,10 +50,24 @@ const gridAction = baseAction.extend({
   toolId: z.enum(['stkde', 'space-time-cube']),
   options: gridOptions,
 });
-export const actionSchema = z.discriminatedUnion('toolId', [trajectoryAction, gridAction]);
+const prismAction = z.object({
+  name: z.literal('run_tool'),
+  toolId: z.literal(PRISM),
+  options: z.object({
+    speedMode: z.enum(['walking', 'cycling', 'transit', 'driving', 'custom']),
+    customSpeed: z.number().finite().min(1).max(120),
+    timeSlices: z.number().int().min(2).max(30),
+    minActivityMinutes: z.number().finite().min(0).max(120),
+    speedAdjustment: z.enum(['off', 'auto', 'manual']),
+    speedFactor: z.number().finite().min(0.25).max(1.5),
+  }).strict(),
+}).strict();
+export const actionSchema = z.discriminatedUnion('toolId', [trajectoryAction, gridAction, prismAction]);
 export type Action = z.infer<typeof actionSchema>;
 export type TrajectoryAction = z.infer<typeof trajectoryAction>;
 export type GridAction = z.infer<typeof gridAction>;
+export type DataAction = TrajectoryAction | GridAction;
+export type PrismAction = z.infer<typeof prismAction>;
 export type Options = TrajectoryAction['options'];
 
 export const capabilitiesSchema = z.object({
@@ -84,7 +99,7 @@ export interface AssistantRequest {
   requestId: string;
   question: string;
   availableTools: AssistantToolId[];
-  datasets: [{ ref: 'd1'; fields: Omit<Column, 'name'>[] }];
+  datasets: [] | [{ ref: 'd1'; fields: Omit<Column, 'name'>[] }];
   previous: Action | null;
 }
 
@@ -134,7 +149,7 @@ export function preset(fields: Column[], stays: boolean): TrajectoryAction {
   });
 }
 
-function checkRefs(action: Action, fields: Column[]) {
+function checkRefs(action: DataAction, fields: Column[]) {
   const refs = [action.attributes.time, action.options.userIdField,
     action.toolId === TRAJECTORY ? action.options.stayField : ''].filter(Boolean);
   if (!refs.every(r => fields.some(f => f.ref === r)) || new Set(refs).size !== refs.length) {
@@ -146,6 +161,7 @@ export function validateAction(input: unknown, fields: Column[]) {
   const parsed = actionSchema.safeParse(input);
   if (!parsed.success) throw new Error('Check the plan settings and numeric limits.');
   const action = parsed.data;
+  if (action.toolId === PRISM) return action;
   checkRefs(action, fields);
   if (!action.attributes.time) throw new Error('Choose a timestamp column to continue.');
   if (action.options.alignUserTime && !action.options.userIdField) throw new Error('Alignment requires a user ID column.');
@@ -157,12 +173,15 @@ export function makeRequest(
 ): AssistantRequest {
   const text = question.trim();
   if (!text || text.length > 2000) throw new Error('Enter a question of up to 2,000 characters.');
-  if (!fields.length || fields.length > 128) throw new Error('Choose a dataset with 1–128 columns.');
+  const tools = toolList.parse(availableTools);
+  if (fields.length > 128 || (!fields.length && tools.some(tool => tool !== PRISM))) {
+    throw new Error('Choose a dataset with 1–128 columns.');
+  }
   // Construct this by allowlist. Never spread the dataset, field names, metadata or previous result.
   return {
     version: 1, requestId: ToolUtils.generateId('ask'), question: text,
-    availableTools: toolList.parse(availableTools),
-    datasets: [{ ref: 'd1', fields: fields.map(({ ref, role, kind }) => ({ ref, role, kind })) }],
+    availableTools: tools,
+    datasets: fields.length ? [{ ref: 'd1', fields: fields.map(({ ref, role, kind }) => ({ ref, role, kind })) }] : [],
     previous: previous && availableTools.includes(previous.toolId) ? validateAction(previous, fields) : null,
   };
 }
@@ -174,7 +193,7 @@ export function readReply(
   if (!reply.success || reply.data.requestId !== expectedId) throw new Error('Invalid or outdated plan. Please retry.');
   if (reply.data.kind === 'plan') {
     if (!availableTools.includes(reply.data.action.toolId)) throw new Error('The model chose an unavailable analysis tool.');
-    checkRefs(reply.data.action, fields);
+    if (reply.data.action.toolId !== PRISM) checkRefs(reply.data.action, fields);
   }
   return reply.data;
 }

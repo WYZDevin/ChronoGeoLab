@@ -46,7 +46,7 @@ describe('Assistant permissions and bindings', () => {
   it('describes aliases without rows, names, raw coordinates, private columns or IDs', () => {
     const fields = describeDataset(source);
     const req = makeRequest('画轨迹', fields, preset(fields, true));
-    expect(req.datasets[0].fields.map(f => f.role)).toEqual(['other', 'stay_label', 'time', 'trajectory_id']);
+    expect(req.datasets[0]?.fields.map(f => f.role)).toEqual(['other', 'stay_label', 'time', 'trajectory_id']);
     expect(JSON.stringify(req)).not.toMatch(/Alice|Library|secret-source|Private file|private_note|1750011234|79\.39111|timestamp|user_id/);
     expect(() => makeRequest(' ', fields, null)).toThrow();
     expect(() => makeRequest('x'.repeat(2001), fields, null)).toThrow();

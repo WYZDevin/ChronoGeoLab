@@ -101,7 +101,7 @@ test('the selected model plan invokes trajectory, density and cube through the r
   const plans: AssistantRequest[] = [];
   const runs: { tool: string; options: Record<string, unknown> }[] = [];
   const availableTools = ['time-geography', 'stkde', 'space-time-cube'];
-  await page.route('**/assistant/capabilities?tools=multi', route => route.fulfill({ json: {
+  await page.route('**/assistant/capabilities?tools=multi&prism=1', route => route.fulfill({ json: {
     version: 1, enabled: true, provider: 'test.local', model: 'fixture', target: 'test-target',
     requiresToken: false, availableTools,
   } }));
@@ -109,7 +109,7 @@ test('the selected model plan invokes trajectory, density and cube through the r
     const req: AssistantRequest = route.request().postDataJSON();
     const toolId = availableTools[plans.length];
     plans.push(req);
-    const ref = (role: string) => req.datasets[0].fields.find(f => f.role === role)?.ref;
+    const ref = (role: string) => req.datasets[0]?.fields.find(f => f.role === role)?.ref;
     const display = { userIdField: ref('trajectory_id'), showAxes: true, alignUserTime: false, timeBreaks: 'auto' };
     await route.fulfill({ json: {
       version: 1, requestId: req.requestId, kind: 'plan',
@@ -159,11 +159,83 @@ test('the selected model plan invokes trajectory, density and cube through the r
   expect(await layerIds(page)).toEqual(densityLayers);
 });
 
+test('a prism plan uses local anchors and runs only after confirmation in Prism Explorer', async ({ page }) => {
+  const anchors = [
+    { lng: -79.38, lat: 43.65, timestamp: Date.UTC(2025, 0, 1, 10), alt: 0, label: 'Local start' },
+    { lng: -79.379, lat: 43.65, timestamp: Date.UTC(2025, 0, 1, 10, 8), alt: 0, label: 'Local end' },
+  ];
+  const options = {
+    speedMode: 'walking', customSpeed: 5, speedAdjustment: 'off', speedFactor: 0.7,
+    minActivityMinutes: 2, timeSlices: 7,
+  };
+  const plans: AssistantRequest[] = [];
+  const executions: unknown[] = [];
+  await page.route('https://basemaps.cartocdn.com/gl/*/style.json', route => route.fulfill({
+    json: { version: 8, sources: {}, layers: [] },
+  }));
+  await page.route('**/assistant/capabilities?tools=multi&prism=1', route => route.fulfill({ json: {
+    version: 1, enabled: true, provider: 'test.local', model: 'fixture', target: 'test-target',
+    requiresToken: false, availableTools: ['time-geography', 'stkde', 'space-time-cube', 'space-time-prism'],
+  } }));
+  await page.route('**/assistant/plan', async route => {
+    const request: AssistantRequest = route.request().postDataJSON();
+    plans.push(request);
+    await route.fulfill({ json: {
+      version: 1, requestId: request.requestId, kind: 'plan',
+      action: { name: 'run_tool', toolId: 'space-time-prism', options },
+    } });
+  });
+  const executePrism = '/api/v1/tools/space-time-prism/execute';
+  page.on('request', req => {
+    if (req.method() === 'POST' && req.url().endsWith(executePrism)) executions.push(req.postDataJSON());
+  });
+  await openAssistant(page);
+  await page.evaluate(pair => {
+    const { dispatch } = (window as TestWindow).__REDUX_STORE__;
+    pair.forEach(payload => dispatch({ type: 'map/pushAnchor', payload }));
+  }, anchors);
+  const question = '用步行模式生成时空棱柱，最短停留 2 分钟，分 7 个时间切片';
+  await page.getByLabel('Analysis question').fill(question);
+  await page.getByLabel(/Send this question/).check();
+  await page.getByRole('button', { name: 'Prepare plan' }).click();
+  const review = page.getByRole('region', { name: 'Review analysis' });
+  await expect(review.getByRole('heading', { name: 'Space-Time Prism' })).toBeVisible();
+  expect(plans).toHaveLength(1);
+  expect(plans[0]).toMatchObject({ question, availableTools: ['space-time-prism'], datasets: [], previous: null });
+  expect(JSON.stringify(plans[0])).not.toMatch(/Local start|Local end|79\.38|_anchor|timestamp/);
+  expect(executions).toHaveLength(0);
+
+  await review.getByRole('button', { name: 'Open Prism Explorer' }).click();
+  const explorer = page.getByRole('complementary', { name: 'Prism Explorer' });
+  await expect(explorer.getByRole('group', { name: 'Anchor A', exact: true })).toContainText('Local start');
+  await expect(explorer.getByRole('group', { name: 'Anchor B', exact: true })).toContainText('Local end');
+  await expect(explorer.getByLabel('Travel mode')).toHaveValue('walking');
+  await expect(explorer.getByLabel('Min. activity (min)')).toHaveValue('2');
+  await expect(explorer.getByLabel('Time slices', { exact: true })).toHaveValue('7');
+  expect(executions).toHaveLength(0);
+
+  const roads = { type: 'FeatureCollection', features: [{
+    type: 'Feature', properties: { highway: 'residential' },
+    geometry: { type: 'LineString', coordinates: anchors.map(({ lng, lat }) => [lng, lat]) },
+  }] };
+  await explorer.getByLabel('Road network GeoJSON').setInputFiles({
+    name: 'roads.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(roads)),
+  });
+  await expect(explorer.getByText('roads.geojson')).toBeVisible();
+  const executed = page.waitForResponse(reply => reply.url().endsWith(executePrism));
+  await explorer.getByRole('button', { name: 'Start Building' }).click();
+  expect((await executed).ok()).toBe(true);
+  await expect(explorer.getByRole('region', { name: 'Prism result' })).toBeVisible();
+  expect(executions).toEqual([expect.objectContaining({ options: expect.objectContaining({
+    minActivityMinutes: 2, timeSlices: 7, speedMode: 'walking', _anchorA: anchors[0], _anchorB: anchors[1],
+  }) })]);
+});
+
 test('consent, clarification, edited plan and follow-ups use the real GIS endpoint', async ({ page }) => {
   const plans: AssistantRequest[] = [];
   let runs = 0;
   page.on('request', r => { if (r.url().endsWith(execute) && r.method() === 'POST') runs++; });
-  await page.route('**/assistant/capabilities?tools=multi', r => r.fulfill({ json: {
+  await page.route('**/assistant/capabilities?tools=multi&prism=1', r => r.fulfill({ json: {
     version: 1, enabled: true, provider: 'test.local', model: 'fixture', target: 'test-target',
     requiresToken: false, availableTools: ['time-geography'],
   } }));
@@ -176,7 +248,7 @@ test('consent, clarification, edited plan and follow-ups use the real GIS endpoi
       await r.fulfill({ json: { ...response, kind: 'clarify', message: '请选择停留时长' } });
       return;
     }
-    const ref = (role: string) => req.datasets[0].fields.find(f => f.role === role)?.ref;
+    const ref = (role: string) => req.datasets[0]?.fields.find(f => f.role === role)?.ref;
     const action = req.previous ?? {
       name: 'run_tool', toolId: 'time-geography', datasetRef: 'd1', attributes: { time: ref('time') },
       options: { userIdField: ref('trajectory_id'), stayField: ref('stay_label'), showAxes: true, show2D: true,

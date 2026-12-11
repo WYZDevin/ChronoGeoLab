@@ -11,7 +11,7 @@ import { createAnalysisEngine, type AnalysisResult } from '../analysis-engine';
 import { buildAnalysisRequest } from '../analysis-request';
 import { resolveToolCapabilities } from '../execution-resolver';
 import { ensureLargeFile } from '../large-file-cache';
-import { ASSISTANT_TOOLS, describeDataset, describeTool, TRAJECTORY, validateAction, type Action } from './contracts';
+import { ASSISTANT_TOOLS, describeDataset, describeTool, PRISM, TRAJECTORY, validateAction, type Column, type DataAction } from './contracts';
 
 type Store = Pick<typeof store, 'dispatch' | 'getState'>;
 
@@ -20,34 +20,37 @@ export function listTools(state: Pick<RootState, 'settings'>) {
   return ASSISTANT_TOOLS.flatMap(id => {
     const tool = toolRegistry.getTool(id);
     const caps = resolveToolCapabilities(id, backendAvailable, backendTools);
-    const version = backendTools.find(item => item.id === id)?.version;
-    return tool && caps.canRunBackend && !caps.isDisabled ? [{ id, name: tool.name, tool, version }] : [];
+    const backend = backendTools.find(item => item.id === id);
+    return backend && (tool || id === PRISM) && caps.canRunBackend && !caps.isDisabled
+      ? [{ id, name: tool?.name ?? backend.name, tool, version: backend.version }] : [];
   });
 }
 
 /** Hold local object identities, never look up a dataset by its display name. */
-export function bindContext(state: RootState, source: DataSource) {
+export function canUseDataset(source: DataSource | undefined, fields: Column[]): source is DataSource {
+  const first = source?.data.features[0];
+  return !!source?.featureCount && fields.length >= 1 && fields.length <= 128 && (!first || first.geometry?.type === 'Point');
+}
+
+export function bindContext(state: RootState, source?: DataSource) {
   const tools = listTools(state);
   if (!tools.length) throw new Error('The analysis backend is unavailable. Check the connection.');
-  const fields = describeDataset(source);
-  if (!fields.length || fields.length > 128 || !source.featureCount) {
+  const fields = source ? describeDataset(source) : [];
+  if (canUseDataset(source, fields)) return { source, fields, tools, area: selectActiveResearchArea(state) };
+  const prismTools = tools.filter(tool => tool.id === PRISM);
+  if (!prismTools.length) {
     throw new Error('Choose a non-empty point dataset with 1–128 columns.');
   }
-  if (source.data.features[0] && source.data.features[0].geometry?.type !== 'Point') {
-    throw new Error('Choose a dataset with point geometry and timestamps.');
-  }
-  return {
-    source, fields, tools, area: selectActiveResearchArea(state),
-  };
+  return { source: undefined, fields: [], tools: prismTools, area: selectActiveResearchArea(state) };
 }
 export type Context = ReturnType<typeof bindContext>;
 
 export function checkContext(state: RootState, ctx: Context) {
   const tools = listTools(state);
   const changed = ctx.tools.some(binding => !tools.some(
-    current => current.tool === binding.tool && current.version === binding.version,
+    current => current.id === binding.id && current.tool === binding.tool && current.version === binding.version,
   ));
-  if (state.data.dataSources[ctx.source.id] !== ctx.source || selectActiveResearchArea(state) !== ctx.area ||
+  if ((ctx.source && state.data.dataSources[ctx.source.id] !== ctx.source) || selectActiveResearchArea(state) !== ctx.area ||
     changed) {
     throw new Error('The data, research area or available tools changed. Prepare a new plan.');
   }
@@ -75,7 +78,7 @@ export function getAnalysisSummary(result: AnalysisResult, stays: boolean) {
   };
 }
 
-function bindOptions(action: Action, name: (ref: string) => string) {
+function bindOptions(action: DataAction, name: (ref: string) => string) {
   const userIdField = name(action.options.userIdField);
   if (action.toolId === TRAJECTORY) {
     return { ...action.options, userIdField, stayField: name(action.options.stayField) };
@@ -87,7 +90,7 @@ function bindOptions(action: Action, name: (ref: string) => string) {
 }
 
 export interface Receipt {
-  action: Action;
+  action: DataAction;
   runId: string;
   summary: ReturnType<typeof getAnalysisSummary>;
 }
@@ -151,7 +154,7 @@ export class CommandDispatcher {
     this.pending = undefined;
   }
 
-  async run(action: Action, ctx: Context, signal: AbortSignal): Promise<Receipt> {
+  async run(action: DataAction, ctx: Context, signal: AbortSignal): Promise<Receipt> {
     if (this.pending && !this.pending.aborted) throw new Error('An analysis is already running.');
     this.pending = signal;
     const check = () => {
@@ -167,16 +170,18 @@ export class CommandDispatcher {
     try {
       check();
       const valid = validateAction(action, ctx.fields);
+      const source = ctx.source;
+      if (valid.toolId === PRISM || !source) throw new Error('Choose a point dataset for this analysis.');
       if (!ctx.tools.some(tool => tool.id === valid.toolId)) throw new Error('The selected analysis tool is unavailable.');
       const name = (ref: string) => ctx.fields.find(f => f.ref === ref)?.name ?? '';
-      const data = ctx.source.data.features.length ? ctx.source.data : await ensureLargeFile(ctx.source.id);
+      const data = source.data.features.length ? source.data : await ensureLargeFile(source.id);
       if (!data?.features.length || data.features[0].geometry?.type !== 'Point') {
         throw new Error('No points were found. Try uploading the file again.');
       }
       const { metadata, map, data: dataState } = check();
       const options = bindOptions(valid, name);
       const request = buildAnalysisRequest({
-        data, options, dataSourceId: ctx.source.id, attributes: { time: name(valid.attributes.time) },
+        data, options, dataSourceId: source.id, attributes: { time: name(valid.attributes.time) },
         toolId: valid.toolId, researchArea: ctx.area ?? undefined, mode: 'backend', signal,
       }, { ...metadata, selectedAnchors: map.selectedAnchors, dataSourcesById: dataState.dataSources });
       const result = await createAnalysisEngine().execute(request);

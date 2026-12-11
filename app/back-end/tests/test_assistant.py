@@ -395,6 +395,58 @@ def test_model_selects_a_grid_tool_from_the_advertised_list(client, body, servic
     assert "action" not in invalid.json
 
 
+def test_prism_plan_without_uploaded_data_uses_only_reviewable_settings(client, body, service):
+    caps = client.get(PERSONAL + "&tools=multi&prism=1").json
+    assert caps["availableTools"] == [
+        "time-geography", "stkde", "space-time-cube", "space-time-prism",
+    ]
+    h = headers(client)
+    body.update(
+        question="用步行模式生成棱柱，停留至少两分钟",
+        datasets=[],
+        availableTools=["space-time-prism"],
+    )
+    model_reply(service, {"kind": "plan", "changes": {"minActivityMinutes": 2}}, "propose_prism")
+    reply = client.post(PLAN, headers=h, json=body)
+    assert reply.status_code == 200
+    action = reply.json["action"]
+    assert action == {
+        "name": "run_tool", "toolId": "space-time-prism",
+        "options": {"speedMode": "walking", "customSpeed": 5, "timeSlices": 15,
+                    "minActivityMinutes": 2, "speedAdjustment": "off", "speedFactor": 0.7},
+    }
+    sent = service.call_args.kwargs["json"]
+    assert json.loads(sent["messages"][1]["content"]) == {
+        "question": body["question"], "fields": [], "previous": None,
+    }
+    (tool,) = sent["tools"]
+    assert tool["function"]["name"] == "propose_prism"
+    properties = tool["function"]["parameters"]["properties"]["changes"]["properties"]
+    assert set(properties) == set(action["options"])
+
+    body.update(previous=action, question="Use 7 time slices")
+    model_reply(service, {"kind": "plan", "changes": {"timeSlices": 7}}, "propose_prism")
+    followup = client.post(PLAN, headers=h, json=body)
+    assert followup.json["action"]["options"] == action["options"] | {"timeSlices": 7}
+
+    body.update(previous=None, availableTools=["space-time-prism", "stkde"])
+    assert client.post(PLAN, headers=h, json=body).status_code == 422
+
+
+@pytest.mark.parametrize("changes", [
+    {"_anchorA": {"lng": 0, "lat": 0}}, {"roadNetworkData": {}},
+    {"timeSlices": 31}, {"customSpeed": 121},
+])
+def test_prism_rejects_model_generated_anchors_roads_and_invalid_parameters(
+    client, body, service, changes,
+):
+    body.update(datasets=[], availableTools=["space-time-prism"])
+    model_reply(service, {"kind": "plan", "changes": changes}, "propose_prism")
+    reply = client.post(PLAN, headers=headers(client), json=body)
+    assert reply.status_code == 502
+    assert "action" not in reply.json
+
+
 def test_text_only_reply_shows_tool_call_guidance_without_upstream_text(client, body, service):
     choice = model_reply(service, {"kind": "plan", "changes": {}})
     choice.update(finish_reason="stop", message={"content": "upstream content"})

@@ -1,6 +1,12 @@
 # AI Assistant preview
 
-The assistant uses a configured model to choose a GIS tool and prepare its parameters for review. It can prepare 3D trajectories and stay points, smoothed space-time density, and space-time cubes of point counts. Every analysis needs the Flask GIS backend.
+The assistant uses a configured model to choose a GIS tool and prepare its parameters for review. It can prepare 3D trajectories and stay points, smoothed space-time density, space-time cubes of point counts, and road-network prisms. Every analysis needs the Flask GIS backend.
+
+## Try a space-time prism
+
+1. With a configured model, ask “Build a walking prism with at least 2 minutes at a stop and 7 time slices.” The prism is available with an empty data workspace.
+2. Approve the planning request and review the proposed settings. Choose **Open Prism Explorer** to apply them. The explorer uses any points already selected on the map. Fill any empty anchor slots and provide local times for picks that have none.
+3. Check the travel mode, time budget and road source. Edit the settings if needed, then choose **Start Building**. The anchor coordinates, times and any road data go to the GIS backend at this step. Use **Export prism GeoJSON** in the result panel to save the analysis. See [Space-Time Prism](/tools/space-time-prism).
 
 ## Try a trajectory
 
@@ -43,7 +49,7 @@ To use a shared OpenRouter account, set `CGL_AI_ENABLED=1`, provide `OPENROUTER_
 
 For another Chat Completions-compatible server, set `CGL_AI_ENABLED=1`, `CGL_AI_BASE_URL` (the API path before `/chat/completions`), `CGL_AI_MODEL` and, for a hosted endpoint, `CGL_AI_API_KEY`. An explicit alternative base takes precedence for the server connection. Personal keys always go to OpenRouter.
 
-Export settings in the shell that launches `./dev.sh`, or put them in the repository's untracked `.env` for Compose and recreate the backend. For Docker, proxies and remote clients, set a random `CGL_AI_ACCESS_TOKEN` on the backend and enter it separately in the panel. Loopback browser origins on port 5173 and same-origin local deployments work by default. Add other exact browser origins to `CGL_AI_ORIGINS`, separated by commas. Use HTTPS for remote deployments and restrict access to the backend. A worker accepts 10 valid planning requests per minute. Each request can describe one point dataset with 1–128 fields and a question of up to 2,000 characters.
+Export settings in the shell that launches `./dev.sh`, or put them in the repository's untracked `.env` for Compose and recreate the backend. For Docker, proxies and remote clients, set a random `CGL_AI_ACCESS_TOKEN` on the backend and enter it separately in the panel. Loopback browser origins on port 5173 and same-origin local deployments work by default. Add other exact browser origins to `CGL_AI_ORIGINS`, separated by commas. Use HTTPS for remote deployments and restrict access to the backend. A worker accepts 10 valid planning requests per minute. Each question is limited to 2,000 characters. Trajectory and grid plans describe one point dataset with 1–128 fields. Prism-only requests can omit the dataset.
 
 ## Data and recovery
 

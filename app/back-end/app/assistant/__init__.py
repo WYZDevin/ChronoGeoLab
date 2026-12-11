@@ -11,7 +11,7 @@ import requests
 from flask import Blueprint, Flask, jsonify, request
 from pydantic import ValidationError
 
-from .contracts import TOOLS, PlanRequest
+from .contracts import DATA_TOOLS, TOOLS, PlanRequest
 from .provider import (
     LOOPBACK,
     OPENROUTER_KEY,
@@ -92,7 +92,9 @@ def register_assistant(app: Flask) -> None:
     def capabilities():
         # Personal configuration is opt-in so older clients keep their original response.
         personal = request.args.get("provider") == "openrouter"
-        available = list(TOOLS) if request.args.get("tools") == "multi" else [TOOLS[0]]
+        available = [TOOLS[0]]
+        if request.args.get("tools") == "multi":
+            available = list(TOOLS if request.args.get("prism") == "1" else DATA_TOOLS)
         if not token and not _on_device():
             if personal:
                 return jsonify(version=1, enabled=False, reason="access_token_required")

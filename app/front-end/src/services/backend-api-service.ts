@@ -83,7 +83,7 @@ class BackendApiService {
 
   async assistantCapabilities(personal = false): Promise<unknown> {
     try {
-      const query = personal ? '?provider=openrouter&tools=multi' : '?tools=multi';
+      const query = personal ? '?provider=openrouter&tools=multi&prism=1' : '?tools=multi&prism=1';
       const res = await fetch(`${this._baseUrl}/api/v1/assistant/capabilities${query}`, {
         signal: AbortSignal.timeout(5000), cache: 'no-store', redirect: 'error',
       });
