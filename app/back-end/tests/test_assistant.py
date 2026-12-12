@@ -504,3 +504,33 @@ def test_truncation_multiple_calls_timeout_and_rate_limit(client, body, service)
         assert client.post(PLAN, headers=h, json=body).status_code == 200
     assert client.post(PLAN, headers=h, json=body).status_code == 429
     assert service.call_count == 10
+
+
+def test_cube_exposure_proposal_keeps_environment_bindings_local(client, body, service):
+    body["availableTools"] = ["time-geography", "stkde", "space-time-cube"]
+    h = headers(client)
+    changes = {
+        "cubeMeasure": "dynamic_exposure",
+        "exposureThreshold": 12.5,
+        "maxGapMinutes": 10,
+        "alignUserTime": True,
+    }
+    model_reply(service, {"kind": "plan", "changes": changes}, "propose_cube")
+    reply = client.post(PLAN, headers=h, json=body)
+    assert reply.status_code == 200
+    action = reply.json["action"]
+    options = action["options"]
+    assert options["cubeMeasure"] == "dynamic_exposure"
+    assert options["exposureThreshold"] == 12.5
+    assert options["userIdField"] == "f2"
+    assert options["alignUserTime"] is False
+    assert "envField" not in options and "envDataset" not in options
+
+    body.update(previous=action, question="Change the radius")
+    model_reply(service, {"kind": "plan", "changes": {"maxMatchMeters": 500}}, "propose_cube")
+    assert client.post(PLAN, headers=h, json=body).json["action"]["options"] == (
+        options | {"maxMatchMeters": 500}
+    )
+    for key in ("envField", "envDataset"):
+        model_reply(service, {"kind": "plan", "changes": {key: "local"}}, "propose_cube")
+        assert client.post(PLAN, headers=h, json=body).status_code == 502

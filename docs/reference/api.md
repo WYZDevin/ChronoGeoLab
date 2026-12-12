@@ -12,7 +12,12 @@ and default to `http://localhost:8000`.
 | `GET` | `/api/v1/tools` | List registered tools with their execution policy. |
 | `POST` | `/api/v1/tools/{toolId}/execute` | Run a tool and return GeoJSON outputs. |
 | `GET` | `/api/v1/assistant/capabilities` | Read the optional model configuration and destination ID. |
-| `POST` | `/api/v1/assistant/plan` | Propose trajectory settings for review. |
+| `POST` | `/api/v1/assistant/plan` | Propose GIS tool settings for review. |
+
+### Calling analyses from AI clients
+
+For Python and Jupyter, or to let an AI client analyze local files and make maps by
+dataset ID, use the [Python SDK and local MCP tools](../guide/python-mcp.md).
 
 ### `GET /api/v1/health`
 
@@ -357,6 +362,8 @@ For trajectory and grid requests, send one dataset and 1–128 unique field alia
 A blank `attributes.time` requires local field selection before execution. Optional grouping and stay label fields may be blank. In the plan, `timeWindow` is in **hours** and `minStayMinutes` is in **minutes**. The browser resolves aliases and converts the gap to **milliseconds** only when submitting a separately confirmed GIS request. `clarify` and `unsupported` responses replace `action` with a plain-text `message`. All success responses echo `version` and `requestId`.
 
 The planning request lists which advertised tools the client can run in `availableTools`. The model selects one of those tools. Grid plans (`stkde` and `space-time-cube`) use `cellSizeMeters` (0 for automatic), `timeSlices` (1–240), `timeSliceMethod` (`equal_interval`, `equal_count` or `fixed_duration`), `sliceDurationHours`, and `groundProjection` alongside the common grouping and display settings. The browser maps `timeSlices` to `nTimeSlices` for STKDE execution. It submits uploaded rows only to the separate GIS execution endpoint.
+
+Cube plans may also specify `cubeMeasure` (`point_count`, `person_minutes`, `unique_individuals` or `dynamic_exposure`), `gapHandling`, `maxGapMinutes`, `exposureThreshold` and `maxMatchMeters`. Path measures use actual time. The planner cannot supply `envDataset`, `envField` or single-person confirmation. The browser binds these during review and matches environmental samples locally.
 
 When `availableTools` contains only `space-time-prism`, `datasets` can be `[]`. A prism action contains `name`, `toolId` and `options`. The options are `speedMode`, `customSpeed` (1–120 km/h), `timeSlices` (2–30), `minActivityMinutes` (0–120), `speedAdjustment`, and `speedFactor` (0.25–1.50). The client supplies local anchors and any road data separately to the GIS execution endpoint after review.
 

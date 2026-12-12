@@ -49,18 +49,28 @@ const trajectoryAction = baseAction.extend({
   options: optionsSchema,
 });
 const gridAction = baseAction.extend({
-  toolId: z.enum(['stkde', 'space-time-cube']),
+  toolId: z.literal('stkde'),
   options: gridOptions,
+});
+const cubeAction = baseAction.extend({
+  toolId: z.literal('space-time-cube'),
+  options: gridOptions.extend({
+    cubeMeasure: z.enum(['point_count', 'person_minutes', 'unique_individuals', 'dynamic_exposure']).optional(),
+    gapHandling: z.enum(['strict','linear']).optional(),
+    maxGapMinutes: z.number().positive().finite().optional(),
+    exposureThreshold: z.number().finite().nullable().optional(),
+    maxMatchMeters: z.number().positive().finite().optional(),
+  }),
 });
 const prismAction = z.object({
   name: z.literal('run_tool'),
   toolId: z.literal(PRISM),
   options: prismSettingsSchema.strict(),
 }).strict();
-export const actionSchema = z.discriminatedUnion('toolId', [trajectoryAction, gridAction, prismAction]);
+export const actionSchema = z.discriminatedUnion('toolId', [trajectoryAction, gridAction, cubeAction, prismAction]);
 export type Action = z.infer<typeof actionSchema>;
 export type TrajectoryAction = z.infer<typeof trajectoryAction>;
-export type GridAction = z.infer<typeof gridAction>;
+export type GridAction = z.infer<typeof gridAction> | z.infer<typeof cubeAction>;
 export type DataAction = TrajectoryAction | GridAction;
 export type PrismAction = z.infer<typeof prismAction>;
 export type Options = TrajectoryAction['options'];

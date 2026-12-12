@@ -69,6 +69,7 @@ export default defineConfig({
             { text: 'Preparing Your Data', link: '/guide/data-format' },
             { text: 'Running an Analysis', link: '/guide/workflow' },
             { text: 'AI Assistant', link: '/guide/assistant' },
+            { text: 'Python, Jupyter and MCP', link: '/guide/python-mcp' },
             { text: 'Map Controls & Pins', link: '/guide/map-controls' },
           ],
         },

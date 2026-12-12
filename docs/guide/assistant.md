@@ -1,12 +1,18 @@
 # AI Assistant preview
 
-The assistant uses a configured model to choose a GIS tool and prepare its parameters for review. It can prepare 3D trajectories and stay points, smoothed space-time density, space-time cubes of point counts, and road-network prisms. Every analysis needs the Flask GIS backend.
+The assistant uses a configured model to choose a GIS tool and prepare its parameters for review. It can prepare 3D trajectories and stay points, smoothed space-time density, space-time cubes of point counts, person-minutes, unique individuals or dynamic exposure, and road-network prisms. Every analysis needs the Flask GIS backend.
 
 ## Try a space-time prism
 
 1. With a configured model, ask “Build a walking prism with at least 2 minutes at a stop and 7 time slices.” The prism is available with an empty data workspace.
 2. Approve the planning request and review the proposed settings. Choose **Open Prism Explorer** to apply them. The explorer uses any points already selected on the map. Fill any empty anchor slots and provide local times for picks that have none.
 3. Check the travel mode, time budget and road source. Edit the settings if needed, then choose **Start Building**. The anchor coordinates, times and any road data go to the GIS backend at this step. Use **Export prism GeoJSON** in the result panel to save the analysis. See [Space-Time Prism](/tools/space-time-prism).
+
+## Try dynamic exposure
+
+Load the two sample files `python/examples/tracks.csv` and `python/examples/hourly.geojson` and select the tracks for analysis. Ask for dynamic PM2.5 exposure with a 15-minute strict gap limit. Review **Cube measure** and the grouping field. A single-person study without a grouping field needs explicit confirmation. Choose the environmental dataset and `pm25_ug_m3` locally and set a threshold of 10. Click **Run analysis** to review pooled and individual results.
+
+The planner receives the question, anonymous field roles of the selected trajectory and previous settings. The environmental grid and field binding stay out of the model request. The GIS service receives the trajectory, indicator name and matched readings. For direct programmatic calls, see [Python, Jupyter and MCP](python-mcp.md).
 
 ## Try a trajectory
 
@@ -61,4 +67,4 @@ Export settings in the shell that launches `./dev.sh`, or put them in the reposi
 
 ## Developer checks
 
-In `app/front-end` run `npm test` and `npx playwright test e2e/assistant.spec.ts`. The browser tests intercept model planning and run the real trajectory API. Backend tests use a simulated provider. In `app/back-end` run `uv run python -m pytest tests/` and `uv run python -m tests.assistant_eval` to validate the bilingual evaluation fixtures offline. To measure a configured model, the separate `--live` flag sends 36 synthetic questions per round to the configured provider. Review the provider and cost first. Use `--limit 1` for one question or `--rounds 3` for the full evaluation. Offline checks do not establish model accuracy.
+In `app/front-end` run `npm test` and `npx playwright test e2e/assistant.spec.ts`. The browser tests intercept model planning and run the real GIS API, including both passes of dynamic exposure. Backend tests use a simulated provider. In `app/back-end` run `uv run python -m pytest tests/` and `uv run python -m tests.assistant_eval` to validate the bilingual evaluation fixtures offline. To measure a configured model, the separate `--live` flag sends 36 synthetic questions per round to the configured provider. Review the provider and cost first. Use `--limit 1` for one question or `--rounds 3` for the full evaluation. Offline checks do not establish model accuracy.

@@ -475,3 +475,62 @@ test('a network address over HTTP keeps key entry disabled', async ({ page, base
   await expect(key).toBeDisabled();
   await expect(page.getByText(/open the 127\.0\.0\.1 URL printed by/)).toBeVisible();
 });
+
+test('dynamic exposure requires local bindings and reports both passes of the Cube API', async ({ page }) => {
+  const plans: AssistantRequest[] = [];
+  const runs: { options: Record<string, unknown>; exposureSamples?: { values: number[] } }[] = [];
+  await page.route('**/assistant/capabilities*', route => route.fulfill({ json: {
+    version: 1, enabled: true, provider: 'test.local', model: 'fixture', target: 'test-target',
+    requiresToken: false, availableTools: ['time-geography', 'stkde', 'space-time-cube'],
+  } }));
+  await page.route('**/assistant/plan', async route => {
+    const req: AssistantRequest = route.request().postDataJSON();
+    plans.push(req);
+    const ref = (role: string) => req.datasets[0]?.fields.find(f => f.role === role)?.ref;
+    await route.fulfill({ json: {
+      version: 1, requestId: req.requestId, kind: 'plan',
+      action: {
+        name: 'run_tool', toolId: 'space-time-cube', datasetRef: 'd1', attributes: { time: ref('time') },
+        options: {
+          userIdField: ref('trajectory_id'), showAxes: false, alignUserTime: false, timeBreaks: 'auto',
+          cellSizeMeters: 150, timeSlices: 4, timeSliceMethod: 'equal_interval',
+          sliceDurationHours: 24, groundProjection: false, cubeMeasure: 'dynamic_exposure',
+          gapHandling: 'strict', maxGapMinutes: 15, maxMatchMeters: 2000,
+        },
+      },
+    } });
+  });
+  page.on('request', r => {
+    if (r.url().endsWith('/space-time-cube/execute') && r.method() === 'POST') runs.push(r.postDataJSON());
+  });
+  await upload(page);
+  await page.evaluate(() => {
+    (window as TestWindow).__REDUX_STORE__.dispatch({ type: 'data/addDataSource', payload: {
+      id: 'env', name: 'Local grid', featureCount: 24, createdAt: new Date().toISOString(),
+      data: { type: 'FeatureCollection', features: Array.from({ length: 24 }, (_, hour) => ({
+        type: 'Feature', geometry: { type: 'Point', coordinates: [-79.39760, 43.66210] },
+        properties: { hour, pm25_ug_m3: 12 },
+      })) },
+    } });
+  });
+  await page.getByLabel('Analysis dataset').selectOption({ index: 1 });
+  await page.getByLabel('Analysis question').fill('Calculate air pollution exposure');
+  await page.getByLabel(/Send this question/).check();
+  await page.getByRole('button', { name: 'Prepare plan' }).click();
+  const review = page.getByRole('region', { name: 'Review analysis' });
+  const button = review.getByRole('button', { name: 'Run analysis' });
+  await expect(button).toBeDisabled();
+  await review.getByLabel('Environment dataset').selectOption('env');
+  await expect(button).toBeDisabled();
+  await review.getByLabel('Indicator').selectOption('pm25_ug_m3');
+  await review.getByLabel('Threshold (optional)').fill('10');
+  await button.click();
+  const report = page.getByRole('region', { name: 'Dynamic exposure results' });
+  await expect(report).toContainText('12 µg/m³');
+  expect(plans).toHaveLength(1);
+  expect(JSON.stringify(plans)).not.toMatch(/pm25_ug_m3|Local grid|coordinates/);
+  expect(runs).toHaveLength(2);
+  expect(runs[0].options).toMatchObject({ envField: 'pm25_ug_m3', exposureThreshold: 10 });
+  expect(runs[0].exposureSamples).toBeUndefined();
+  expect(runs[1].exposureSamples?.values).toContain(12);
+});

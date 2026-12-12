@@ -59,6 +59,16 @@ class GridOptions(DisplayOptions):
     groundProjection: bool = False
 
 
+class CubeOptions(GridOptions):
+    cubeMeasure: Literal[
+        "point_count", "person_minutes", "unique_individuals", "dynamic_exposure"
+    ] = "point_count"
+    gapHandling: Literal["strict", "linear"] = "strict"
+    maxGapMinutes: float = Field(default=15, gt=0)
+    exposureThreshold: float | None = None
+    maxMatchMeters: float = Field(default=2000, gt=0)
+
+
 class PrismPlanOptions(Strict):
     speedMode: Literal["walking", "cycling", "transit", "driving", "custom"] = "walking"
     customSpeed: float = Field(default=5, ge=1, le=120, description="Custom speed in km/h.")
@@ -78,7 +88,7 @@ class AnalysisAction(Strict):
     attributes: Attributes
 
 
-def check_refs(action: "Action | GridAction", dataset: Dataset) -> None:
+def check_refs(action: "Action | GridAction | CubeAction", dataset: Dataset) -> None:
     refs = [action.attributes.time, action.options.userIdField]
     if isinstance(action, Action):
         refs.append(action.options.stayField)
@@ -95,8 +105,13 @@ class Action(AnalysisAction):
 
 
 class GridAction(AnalysisAction):
-    toolId: Literal["stkde", "space-time-cube"]
+    toolId: Literal["stkde"]
     options: GridOptions
+
+
+class CubeAction(AnalysisAction):
+    toolId: Literal["space-time-cube"]
+    options: CubeOptions
 
 
 class PrismAction(Strict):
@@ -112,7 +127,7 @@ class PlanRequest(Strict):
     availableTools: list[ToolId] = Field(min_length=1, max_length=len(TOOLS))
     datasets: list[Dataset] = Field(max_length=1)
     previous: Annotated[
-        Action | GridAction | PrismAction, Field(discriminator="toolId")
+        Action | GridAction | CubeAction | PrismAction, Field(discriminator="toolId")
     ] | None = None
 
     @model_validator(mode="after")
@@ -148,6 +163,10 @@ class GridProposal(Proposal):
     changes: GridOptions | None = None
 
 
+class CubeProposal(Proposal):
+    changes: CubeOptions | None = None
+
+
 class PrismProposal(Proposal):
     changes: PrismPlanOptions | None = None
 
@@ -156,7 +175,11 @@ def resolve_proposal(req: PlanRequest, raw: object, tool_id: ToolId = "time-geog
     if tool_id not in req.availableTools:
         raise ValueError("Tool is not available")
     trajectory = tool_id == "time-geography"
-    proposal_types = {"time-geography": TrajectoryProposal, PRISM: PrismProposal}
+    proposal_types = {
+        "time-geography": TrajectoryProposal,
+        "space-time-cube": CubeProposal,
+        PRISM: PrismProposal,
+    }
     proposal_type = proposal_types.get(tool_id, GridProposal)
     proposal = proposal_type.model_validate(raw)
     if proposal.kind != "plan":
@@ -196,12 +219,17 @@ def resolve_proposal(req: PlanRequest, raw: object, tool_id: ToolId = "time-geog
     time = (
         req.previous.attributes.time if isinstance(req.previous, AnalysisAction) else unique("time")
     )
-    action = (Action if trajectory else GridAction).model_validate({
+    models = {"time-geography": Action, "space-time-cube": CubeAction}
+    action_model = models.get(tool_id, GridAction)
+    combined = options | changes
+    if tool_id == "space-time-cube" and combined.get("cubeMeasure", "point_count") != "point_count":
+        combined["alignUserTime"] = False
+    action = action_model.model_validate({
         "name": "run_tool",
         "toolId": tool_id,
         "datasetRef": "d1",
         "attributes": {"time": time},
-        "options": options | changes,
+        "options": combined,
     })
     check_refs(action, dataset)
     return {"kind": "plan", "action": action.model_dump()}

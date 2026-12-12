@@ -43,14 +43,16 @@ export function bindContext(state: RootState, source?: DataSource) {
   }
   return { source: undefined, fields: [], tools: prismTools, area: selectActiveResearchArea(state) };
 }
-export type Context = ReturnType<typeof bindContext>;
+export interface LocalBindings { environment?: DataSource; indicator?: string; singlePerson?: boolean }
+export type Context = ReturnType<typeof bindContext> & LocalBindings;
 
 export function checkContext(state: RootState, ctx: Context) {
   const tools = listTools(state);
   const changed = ctx.tools.some(binding => !tools.some(
     current => current.id === binding.id && current.tool === binding.tool && current.version === binding.version,
   ));
-  if ((ctx.source && state.data.dataSources[ctx.source.id] !== ctx.source) || selectActiveResearchArea(state) !== ctx.area ||
+  if ((ctx.environment && state.data.dataSources[ctx.environment.id] !== ctx.environment) ||
+      (ctx.source && state.data.dataSources[ctx.source.id] !== ctx.source) || selectActiveResearchArea(state) !== ctx.area ||
     changed) {
     throw new Error('The data, research area or available tools changed. Prepare a new plan.');
   }
@@ -72,6 +74,8 @@ export function getAnalysisSummary(result: AnalysisResult, stays: boolean) {
     tracks: trackIds.size,
     stays: stays ? features('stay-points').length : null,
     gridCells,
+    qualityIndex: result.runMeta?.trajectoryQuality?.total.qualityIndex,
+    exposure: result.runMeta?.dynamicExposure,
     warnings: result.runMeta?.warnings ?? [],
     version: result.runMeta?.toolVersion,
     elapsed: result.metadata.executionTime,
@@ -179,7 +183,19 @@ export class CommandDispatcher {
         throw new Error('No points were found. Try uploading the file again.');
       }
       const { metadata, map, data: dataState } = check();
-      const options = bindOptions(valid, name);
+      const options: Record<string, unknown> = bindOptions(valid, name);
+      if (valid.toolId === 'space-time-cube' && valid.options.cubeMeasure && valid.options.cubeMeasure !== 'point_count') {
+        if (!options.userIdField && !ctx.singlePerson) throw new Error('Group by person or confirm a single person.');
+        if (ctx.singlePerson) options.singlePerson = true;
+        if (valid.options.cubeMeasure === 'dynamic_exposure') {
+          if (!ctx.environment || !ctx.indicator || ctx.environment === source ||
+              !describeDataset(ctx.environment).some(f => f.name === ctx.indicator && !['hour','timestamp'].includes(f.name))) {
+            throw new Error('Choose an environmental dataset and indicator.');
+          }
+          options.envDataset = ctx.environment.id;
+          options.envField = ctx.indicator;
+        }
+      }
       const request = buildAnalysisRequest({
         data, options, dataSourceId: source.id, attributes: { time: name(valid.attributes.time) },
         toolId: valid.toolId, researchArea: ctx.area ?? undefined, mode: 'backend', signal,

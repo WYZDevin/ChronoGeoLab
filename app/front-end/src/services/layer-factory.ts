@@ -191,7 +191,7 @@ function buildGeoJsonLayer(desc: DeckLayerDescriptor, dataset: MapDataset, anim:
 
     // Stroke
     stroked: (cfg.stroked as boolean) !== false,
-    getLineColor: cfg.strokeColor
+    getLineColor: cfg.overrideLineColor ? colorAccessor : cfg.strokeColor
       ? (cfg.strokeColor as [number, number, number, number])
       : [...desc.color, 200] as [number, number, number, number],
     getLineWidth: (cfg.thickness as number) ?? 1,
@@ -210,6 +210,7 @@ function buildGeoJsonLayer(desc: DeckLayerDescriptor, dataset: MapDataset, anim:
 
     updateTriggers: {
       getFillColor: [desc.color, cfg.colorField, cfg.colorRange],
+      getLineColor: [desc.color, cfg.overrideLineColor, cfg.colorField, cfg.colorRange, cfg.colorDomain],
       getElevation: [cfg.heightField, cfg.elevationScale, anim.progress],
     },
   } as any);
@@ -292,7 +293,8 @@ function buildPathLayer(desc: DeckLayerDescriptor, _dataset: MapDataset, anim: A
     opacity: desc.opacity,
 
     getPath: (d: any) => d.path as [number, number, number][],
-    getColor: (d: any) => d.properties?.color_rgba ?? [...desc.color, 220] as [number, number, number, number],
+    getColor: cfg.overrideLineColor ? buildColorAccessor(desc)
+      : (d: any) => d.properties?.color_rgba ?? [...desc.color, 220] as [number, number, number, number],
     getWidth: (cfg.widthScale as number) ?? 2,
     widthUnits: 'pixels' as const,
     widthMinPixels: (cfg.widthMinPixels as number) ?? 1,
@@ -306,7 +308,7 @@ function buildPathLayer(desc: DeckLayerDescriptor, _dataset: MapDataset, anim: A
     parameters: cfg.depthTest === false ? { depthTest: false } : undefined,
 
     updateTriggers: {
-      getColor: [desc.color],
+      getColor: [desc.color, cfg.overrideLineColor, cfg.colorField, cfg.colorRange, cfg.colorDomain],
     },
   };
 
@@ -413,7 +415,8 @@ function buildLineLayer(
 
     getSourcePosition: (d: any) => d.source as [number, number, number],
     getTargetPosition: (d: any) => d.target as [number, number, number],
-    getColor: (d: any) => d.properties?.color_rgba ?? [...desc.color, 220] as [number, number, number, number],
+    getColor: cfg.overrideLineColor ? buildColorAccessor(desc)
+      : (d: any) => d.properties?.color_rgba ?? [...desc.color, 220] as [number, number, number, number],
     getWidth: (cfg.widthScale as number) ?? 2,
     widthUnits: 'pixels' as const,
     widthMinPixels: (cfg.widthMinPixels as number) ?? 1,
@@ -424,7 +427,7 @@ function buildLineLayer(
     parameters: cfg.depthTest === false ? { depthTest: false } : undefined,
 
     updateTriggers: {
-      getColor: [desc.color],
+      getColor: [desc.color, cfg.overrideLineColor, cfg.colorField, cfg.colorRange, cfg.colorDomain],
     },
   });
 }
@@ -486,10 +489,10 @@ function buildColumnLayer(
       ? ((d: any) => d.properties?.anchor_role === 'end_anchor'
         ? [33, 113, 181, 225]
         : [220, 50, 47, 225]) as any
-      : [...desc.color, 200] as [number, number, number, number],
+      : cfg.colorField ? buildColorAccessor(desc) : [...desc.color, 200] as [number, number, number, number],
 
     updateTriggers: {
-      getFillColor: [desc.color, colorByAnchorRole],
+      getFillColor: [desc.color, colorByAnchorRole, cfg.colorField, cfg.colorRange, cfg.colorDomain],
       getElevation: [PROCESSED_HEIGHT_FIELD, elevatedBase],
       getPosition: [PROCESSED_HEIGHT_FIELD, elevatedBase],
     },

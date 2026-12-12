@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { FeatureCollection, GeoJSONFeature } from '@/interfaces/data-interfaces';
 import { AnalysisEngine } from './analysis-engine';
+import parity from './exposure-parity.json';
 import { matchExposure } from './cube-exposure';
 import { joinCubeExposure, sampleCubeExposure } from './cube-exposure-join';
 
@@ -15,6 +16,14 @@ function track(...times: unknown[]): FeatureCollection {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('agrees with the Python SDK on the ordered exposure samples', async () => {
+  const { lon, lat, hour, timestamp, val } = parity.columns;
+  const environment = grid(...lon.map((x,i) => point({ hour:hour[i], timestamp:timestamp[i], val:val[i] }, x, lat[i])));
+  const points = parity.plan.points.map(([x,y,t]): [number,number,number] => [x,y,t]);
+  const result = await sampleCubeExposure({ environment, indicator:'val', plan:{ ...parity.plan, points } });
+  expect(result.values).toEqual(parity.expected);
+});
 
 it('rejects a clipped result containing only unmatched cells', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({

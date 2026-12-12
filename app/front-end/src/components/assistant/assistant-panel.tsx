@@ -10,7 +10,8 @@ import {
   makeRequest, preset, readReply, PRISM, TRAJECTORY, describeDataset, type Action,
 } from '@/services/assistant/contracts';
 import { destination, discoverSettings, settingsIssue, type AssistantSettings } from '@/services/assistant/configuration';
-import { bindContext, canUseDataset, checkContext, CommandDispatcher, listTools, type Context, type Receipt } from '@/services/assistant/dispatcher';
+import { CubeExposureReport } from '@/components/cube-exposure-report';
+import { type LocalBindings, bindContext, canUseDataset, checkContext, CommandDispatcher, listTools, type Context, type Receipt } from '@/services/assistant/dispatcher';
 import { PlanReview, PrismPlanReview } from './plan-review';
 import { AIConfiguration } from './ai-configuration';
 
@@ -149,11 +150,11 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
     }
   }
 
-  function run() {
+  function run(bindings: LocalBindings = {}) {
     if (!review || review.action.toolId === PRISM) return;
     const { action, context } = review;
     void perform('Running on the GIS backend', async signal => {
-      const receipt = await commands.run(action, context, signal);
+      const receipt = await commands.run(action, { ...context, ...bindings }, signal);
       signal.throwIfAborted();
       setLast(receipt);
       setUndoable(true);
@@ -252,6 +253,8 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
             {!last.action.options.stayField && !last.action.options.includeLastStay &&
               ' GPS stays require a recorded departure. Enable Include last stay to check the end of each track.'}
           </p>}
+          {last.summary.qualityIndex != null && <p>Trajectory quality · {last.summary.qualityIndex} / 100</p>}
+          {last.summary.exposure && <CubeExposureReport report={last.summary.exposure} />}
           {last.summary.warnings.map((w, i) => <p className="text-amber-900" key={i}>{w}</p>)}
           {!review && <div className="flex flex-wrap gap-1">
             <Button size="sm" variant="outline" disabled={disabled} onClick={() => localPlan()}>Edit last settings</Button>

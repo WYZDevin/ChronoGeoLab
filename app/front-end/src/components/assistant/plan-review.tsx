@@ -1,7 +1,10 @@
 import { Button } from '@/components/ui/button';
 import { MapPin, Play } from 'lucide-react';
 import { TRAJECTORY, validateAction, type DataAction, type GridAction, type Options, type Column, type PrismAction, type TrajectoryAction } from '@/services/assistant/contracts';
-import type { Context } from '@/services/assistant/dispatcher';
+import { useState } from 'react';
+import { useAppSelector } from '@/stores/store';
+import { describeDataset } from '@/services/assistant/contracts';
+import type { Context, LocalBindings } from '@/services/assistant/dispatcher';
 
 interface ReviewProps {
   context: Context;
@@ -9,7 +12,7 @@ interface ReviewProps {
   previous?: DataAction;
   busy: boolean;
   onChange: (action: DataAction) => void;
-  onRun: () => void;
+  onRun: (bindings?: LocalBindings) => void;
   onDiscard: () => void;
 }
 
@@ -118,6 +121,14 @@ function GridSettings({ options, onChange }: {
 }
 
 export function PlanReview({ context, action, previous, busy, onChange, onRun, onDiscard }: ReviewProps) {
+  const sources = useAppSelector(state => state.data.dataSources);
+  const [environmentId, setEnvironmentId] = useState('');
+  const [indicator, setIndicator] = useState('');
+  const [singlePerson, setSinglePerson] = useState(false);
+  const environment = sources[environmentId];
+  const cube = action.toolId === 'space-time-cube' ? action.options : undefined;
+  const presence = !!cube?.cubeMeasure && cube.cubeMeasure !== 'point_count';
+  const dynamic = cube?.cubeMeasure === 'dynamic_exposure';
   const { fields } = context;
   const { options: o } = action;
   const trajectory = action.toolId === TRAJECTORY ? action : null;
@@ -132,6 +143,8 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
   let invalid = '';
   try {
     validateAction(action, fields);
+    if (presence && !o.userIdField && !singlePerson) invalid = 'Choose a grouping field or confirm a single person.';
+    if (dynamic && (!environment || !indicator)) invalid = 'Choose the environmental data and indicator locally.';
   } catch (e) {
     invalid = e instanceof Error ? e.message : 'Review these settings.';
   }
@@ -151,7 +164,49 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
           <Field label="Group by" fields={fields} empty="One trajectory" value={o.userIdField}
             onChange={userIdField => patchDisplay({ userIdField, alignUserTime: !!userIdField && o.alignUserTime })} />
         </div>
-        {o.userIdField && <label className="flex items-center gap-2">
+        {action.toolId === 'space-time-cube' && <div className="space-y-2">
+          <label className="block">Cube measure
+            <select className={input} value={action.options.cubeMeasure ?? 'point_count'} onChange={e =>
+              onChange({ ...action, options: { ...action.options, alignUserTime: false,
+                cubeMeasure: e.target.value as typeof action.options.cubeMeasure } })}>
+              <option value="point_count">Point count</option>
+              <option value="person_minutes">Person-minutes</option>
+              <option value="unique_individuals">Unique individuals</option>
+              <option value="dynamic_exposure">Dynamic environmental exposure</option>
+            </select>
+          </label>
+          {presence && <>
+            {!o.userIdField && <label><input type="checkbox" checked={singlePerson}
+              onChange={e => setSinglePerson(e.target.checked)} /> Single person</label>}
+            <label className="block">Gap policy
+              <select className={input} value={cube?.gapHandling ?? 'strict'} onChange={e => onChange({
+                ...action, options: { ...action.options, gapHandling: e.target.value === 'linear' ? 'linear' : 'strict' } })}>
+                <option value="strict">Strict</option><option value="linear">Linear (include long gaps)</option>
+              </select></label>
+            <label className="block">Gap limit (min)<input className={input} type="number" min="0.01" step="any"
+              value={cube?.maxGapMinutes ?? 15} onChange={e => onChange({
+                ...action, options: { ...action.options, maxGapMinutes: e.target.valueAsNumber } })}/></label>
+          </>}
+          {dynamic && <>
+            <label className="block">Environment dataset
+              <select className={input} value={environmentId} onChange={e => { setEnvironmentId(e.target.value); setIndicator(''); }}>
+                <option value="">Choose a dataset</option>
+                {Object.values(sources).filter(s => s.id !== context.source?.id).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select></label>
+            <label className="block">Indicator
+              <select className={input} value={indicator} onChange={e => setIndicator(e.target.value)}>
+                <option value="">Choose a numeric field</option>
+                {environment && describeDataset(environment).filter(f => !['hour','timestamp'].includes(f.name))
+                  .map(f => <option key={f.ref} value={f.name}>{f.name}</option>)}
+              </select></label>
+            <label className="block">Threshold (optional)<input className={input} type="number" step="any"
+              value={cube?.exposureThreshold ?? ''} onChange={e => onChange({ ...action, options: { ...action.options,
+                exposureThreshold: e.target.value === '' ? null : e.target.valueAsNumber } })}/></label>
+            <p>Nearest valid hourly reading within {cube?.maxMatchMeters ?? 2000} m. The grid stays local.
+              Matched readings go to the GIS backend. Units are detected from the field name.</p>
+          </>}
+        </div>}
+        {o.userIdField && !presence && <label className="flex items-center gap-2">
           <input type="checkbox" checked={o.alignUserTime} onChange={e => patchDisplay({ alignUserTime: e.target.checked })} />
           {trajectory ? 'Align each user’s first day (UTC)' : 'Align each user’s start time'}
         </label>}
@@ -216,7 +271,7 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
         </p>
         {invalid && <p role="alert" className="text-sm text-warning">{invalid}</p>}
         <div className="flex gap-2">
-          <Button disabled={!!invalid || busy} onClick={onRun}>
+          <Button disabled={!!invalid || busy} onClick={() => onRun({ ...(dynamic ? { environment, indicator } : {}), singlePerson: presence && !o.userIdField && singlePerson })}>
             <Play size={14} className="mr-2" /> Run analysis
           </Button>
           <Button variant="ghost" onClick={onDiscard}>Discard plan</Button>

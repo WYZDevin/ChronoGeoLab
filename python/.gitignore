@@ -1,0 +1,7 @@
+chronogeolab/viewer.js
+.venv/
+dist/
+.ipynb_checkpoints/
+examples/study/
+examples/outputs/
+.chronogeolab/

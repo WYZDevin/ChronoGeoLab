@@ -1,0 +1,4 @@
+{"type":"FeatureCollection","features":[
+  {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.38,43.65]},"properties":{"hour":10,"pm25_ug_m3":10}},
+  {"type":"Feature","geometry":{"type":"Point","coordinates":[-79.38,43.65]},"properties":{"hour":11,"pm25_ug_m3":30}}
+]}

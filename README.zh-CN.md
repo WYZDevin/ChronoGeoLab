@@ -121,6 +121,10 @@ Overpass 服务查询所选区域。个人示例轨迹包含精确的真实坐�
 
 可以直接用中文提问，例如“用步行模式生成时空棱柱，最短停留 2 分钟，分 7 个时间切片”。核对方案后点击 **Open Prism Explorer**，在地图上确认两个带时间的锚点，再点击 **Start Building**。棱柱可直接从地图选点，锚点坐标和时间只在 GIS 计算时提交给后端。轨迹和格网分析则在核对参数后点击 **Run analysis**。详见[配置、隐私与测试数据](docs/guide/assistant.md)。
 
+### Python、Jupyter 与 MCP
+
+通过 [Python、Jupyter 或本地 MCP](docs/guide/python-mcp.md) 调用轨迹与停留分析、时空核密度、时空立方体和时空棱柱。支持轨迹质量评估、动态暴露测算、批量比较和交互地图导出。可直接打开[示例 Notebook](python/examples/quickstart.ipynb) 使用合成数据试跑。
+
 ## Windows 桌面试用包
 
 新增 pywebview + PyInstaller 桌面构建配置，支持将界面和 Python 分析服务一起打包，
