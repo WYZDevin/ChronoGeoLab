@@ -4,6 +4,12 @@ Run the same four GIS analyses from a notebook, a script or an AI client. The
 Python package calls the [analysis API](../reference/api.md) directly. You can
 inspect saved runs, map your own data and export figures with the server stopped.
 
+The backend package also runs directly in Python without a server. Use
+[`compute_pna`](../tools/space-time-prism.md#compute-the-potential-network-area-in-python)
+for reachable road fragments or
+[`compute_stp`](../tools/space-time-prism.md#compute-a-prism-directly-in-python)
+for a network prism with anchors and time slices.
+
 ## Install from the repository
 
 From the repository root, start the GIS service and leave it running. Skip this

@@ -128,6 +128,8 @@ Open **AI Assistant** to describe the map you want. The model prepares settings 
 
 ### Python, Jupyter and MCP
 
+Use [`compute_pna`](docs/tools/space-time-prism.md#compute-the-potential-network-area-in-python) for reachable roads and their time windows, or [`compute_stp`](docs/tools/space-time-prism.md#compute-a-prism-directly-in-python) for a network prism with anchors and time slices. The [PNA](python/examples/compute_pna.py) and [STP](python/examples/compute_stp.py) examples run offline with the same local roads.
+
 Run all four analyses, measure dynamic exposure, reuse presets and export interactive maps from [Python, Jupyter or a local MCP client](docs/guide/python-mcp.md). Try the [example notebook](python/examples/quickstart.ipynb) with synthetic data.
 
 ## Windows desktop preview

@@ -61,6 +61,7 @@ def model_outputs(p1, p2, options, gdf, time_field):
     }
     if summary["max_activity_sec"] < EPS:
         summary["max_activity_sec"] = 0.0
+    anchors.attrs["prism_summary"] = summary
     for key, value in summary.items():
         anchors[key] = value
     return [*outputs, anchors]

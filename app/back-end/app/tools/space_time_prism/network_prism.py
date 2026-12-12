@@ -589,10 +589,17 @@ def _load_road_network_gdf(options: dict[str, Any]) -> gpd.GeoDataFrame | None:
     rn_path = str(options.get("roadNetworkPath") or "")
 
     roads: gpd.GeoDataFrame | None = None
-    if rn_data and isinstance(rn_data, dict):
-        roads = gpd.GeoDataFrame.from_features(
-            rn_data.get("features", []), crs="EPSG:4326",
-        )
+    if isinstance(rn_data, gpd.GeoDataFrame):
+        if rn_data.crs is None:
+            raise ValueError("The road GeoDataFrame needs a CRS.")
+        roads = rn_data
+        if roads.geometry.name != "geometry":
+            roads = roads.rename_geometry("geometry")
+    elif rn_data and isinstance(rn_data, dict):
+        features = rn_data.get("features")
+        if not features:
+            return None
+        roads = gpd.GeoDataFrame.from_features(features, crs="EPSG:4326")
     elif rn_path and os.path.exists(rn_path):
         roads = gpd.read_file(rn_path)
 

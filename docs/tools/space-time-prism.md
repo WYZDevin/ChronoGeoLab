@@ -127,3 +127,88 @@ expands the prism, a larger required activity time shrinks it.
   use a slower travel mode, or select a smaller research area.
 - **Custom Speed** should reflect a reasonable *maximum* travel speed, not an
   average, unless a conservative average-speed model is intended.
+
+## Compute a prism directly in Python
+
+Use `compute_stp` to run the same network solver in your Python process.
+It needs the backend package and its dependencies, but no running server,
+browser, API key or saved workspace. From the repository root, run the
+included offline example with Python 3.12 or newer.
+
+```sh
+uv run --project app/back-end python python/examples/compute_stp.py
+```
+
+For a notebook or another project, install the backend into that environment
+with `python -m pip install ./app/back-end` from the repository root.
+The example below also uses the repository root as its working directory.
+
+```python
+from app.tools.space_time_prism import compute_stp
+
+prism = compute_stp(
+    start={"lng": -79.380, "lat": 43.65, "timestamp": "2025-01-01T10:00Z"},
+    end={"lng": -79.379, "lat": 43.65, "timestamp": "2025-01-01T10:08Z"},
+    roads="python/examples/roads.geojson",
+    speed_mode="walking",
+    min_activity_minutes=2,
+    time_slices=7,
+)
+print(prism.summary["max_activity_sec"])  # about 421.92 seconds
+middle = prism.slices.loc[prism.slices["_slice"] == 3]
+```
+
+Use ISO timestamps or Unix milliseconds. Pass `roads` as a local GeoJSON path,
+a WGS84 FeatureCollection dictionary or a GeoDataFrame with a CRS. To allow
+OpenStreetMap downloads, omit `roads` and pass `use_osm=True`. Choose a travel
+profile with `speed_mode` or use `speed_mode="custom"` with `custom_speed` in km/h.
+For automatic speed adjustment, pass `speed_adjustment="auto"`, a `gps`
+GeoDataFrame for one trip and its `time_field`. The optional `research_area`
+accepts a WGS84 polygon Feature or FeatureCollection.
+
+| Result | Contents |
+| --- | --- |
+| `prism.network` | One WGS84 row per reachable road fragment, with earliest arrival, latest departure and dwell seconds at both ends. Times start at the earlier anchor. A stationary trip can yield a single point. |
+| `prism.anchors` | Snapped start and end points in time order, with original coordinates and timestamps. |
+| `prism.slices` | WGS84 sections generated on first access. Group by zero-based `_slice` because a single instant can have both lines and isolated points. Each row includes `elapsed_sec` and `_timestamp` in Unix milliseconds. |
+| `prism.summary`, `prism.warnings` | The time budget, fastest trip, maximum activity, reachable road length, snap distances and calculation notices. |
+
+Changing `time_slices` changes the sampling instants. The continuous road
+windows stay the same. The 3D hull belongs to the browser visualization.
+For saved runs and interactive maps, use [the Python client](../guide/python-mcp.md).
+
+## Compute the potential network area in Python
+
+`compute_pna` returns the portions of the road network where a traveler can
+arrive from the earlier anchor, stay for at least `min_activity_minutes` and
+still reach the later anchor on time. The result is a WGS84 GeoDataFrame
+with the same rows as `compute_stp(...).network`. It uses continuous time
+windows, so it takes no `time_slices` argument.
+
+Use the backend installation above or run the offline example from the repository root.
+
+```sh
+uv run --project app/back-end python python/examples/compute_pna.py
+```
+
+```python
+from app.tools.space_time_prism import compute_pna
+
+pna = compute_pna(
+    start={"lng": -79.380, "lat": 43.65, "timestamp": "2025-01-01T10:00Z"},
+    end={"lng": -79.379, "lat": 43.65, "timestamp": "2025-01-01T10:08Z"},
+    roads="python/examples/roads.geojson",
+    speed_mode="walking",
+    min_activity_minutes=2,
+)
+print(pna.attrs["summary"]["network_length_m"])  # about 383.49 m
+pna.to_file("pna.geojson", driver="GeoJSON", index=False)
+```
+
+Each row contains a reachable road fragment and its `edge_id`. A stationary
+trip can yield a single point. The `start` and `end` suffixes follow geometry
+order. For example, `earliest_start_sec` and `latest_start_sec` measure arrival
+and departure at the first vertex in seconds from the earlier anchor.
+Their difference is `dwell_start_sec`. The GeoJSON export preserves these
+columns. Read the trip metrics and notices separately from
+`pna.attrs["summary"]` and `pna.attrs["warnings"]`.

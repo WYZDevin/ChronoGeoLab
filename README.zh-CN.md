@@ -123,6 +123,8 @@ Overpass 服务查询所选区域。个人示例轨迹包含精确的真实坐�
 
 ### Python、Jupyter 与 MCP
 
+在 Python 中调用 [`compute_pna`](docs/tools/space-time-prism.md#compute-the-potential-network-area-in-python) 可直接获取可达路段和端点时间窗。需要锚点和时间切片时，可调用 [`compute_stp`](docs/tools/space-time-prism.md#compute-a-prism-directly-in-python) 计算路网时空棱柱。[PNA 示例](python/examples/compute_pna.py) 和 [STP 示例](python/examples/compute_stp.py) 使用同一份本地路网，均可离线运行，无需启动服务。
+
 通过 [Python、Jupyter 或本地 MCP](docs/guide/python-mcp.md) 调用轨迹与停留分析、时空核密度、时空立方体和时空棱柱。支持轨迹质量评估、动态暴露测算、批量比较和交互地图导出。可直接打开[示例 Notebook](python/examples/quickstart.ipynb) 使用合成数据试跑。
 
 ## Windows 桌面试用包
