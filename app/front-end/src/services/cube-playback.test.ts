@@ -50,3 +50,41 @@ it('retains empty intervals and separates all appended datasets, including a sin
   expect(activeCubeTimeline([...a.layers, ...b.layers])?.count).toBe(4);
   expect(new Set([...a.datasets, ...b.datasets].map(ds => ds.id)).size).toBe(6);
 });
+
+it.each(['person_minutes', 'unique_individuals'])('uses %s for both presence layers and preserves zero-fix minutes', (measure) => {
+  const makeCell = (ground: boolean) => ({
+    geometry: { type: 'Polygon', coordinates: [[[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 0, 0]]] },
+    properties: {
+      count: 0, cube_measure: measure, person_minutes: 3.75, unique_individuals: 2,
+      ...(ground ? { ground_projection: true } : { time_slice_index: 0, time_slice_count: 1, _processed_height: 5 }),
+    },
+  });
+  const result = normalizeBackendResponse({ outputs: [false, true].map(ground => ({
+    features: [makeCell(ground)],
+  })) }, 'space-time-cube');
+  for (const output of result.outputs) {
+    const props = output.features[0].properties;
+    expect(props?._layer_config.visualChannels.colorField.name).toBe(measure);
+    expect(props?.count).toBe(0);
+    expect(props?.person_minutes).toBe(3.75);
+  }
+  const { layers } = prepareVisualization(result, { showAxes: false }, false);
+  expect(layers.map(layer => layer.config.colorField)).toEqual([measure, measure]);
+  const value = measure === 'person_minutes' ? 3.75 : 2;
+  expect(layers.map(layer => layer.config.colorDomain)).toEqual([[value, value], [value, value]]);
+});
+
+it('keeps unobserved dynamic exposure gray on both layers instead of coloring by point count', () => {
+  const result = normalizeBackendResponse({ outputs: [false, true].map(ground => ({
+    features: [{
+      geometry: { type: 'Polygon', coordinates: [[[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 0, 0]]] },
+      properties: {
+        cube_measure: 'dynamic_exposure', env_field: 'pm25', env_unit: 'µg/m³', env_value: null, count: 10,
+        ...(ground ? { ground_projection: true } : { time_slice_index: 0, time_slice_count: 1, _processed_height: 5 }),
+      },
+    }],
+  })) }, 'space-time-cube');
+  const { layers } = prepareVisualization(result, { showAxes: false }, false);
+  expect(layers.map(layer => layer.config.colorField)).toEqual(['env_value', 'env_value']);
+  expect(layers.map(layer => layer.label)).toEqual(['Time-weighted mean · pm25 (µg/m³)', 'Ground mean · pm25 (µg/m³)']);
+});

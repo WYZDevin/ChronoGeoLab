@@ -5,6 +5,7 @@
  * A) Field remapping per tool (backend uses different property names)
  * B) Layer config injection (backend doesn't embed layer configs)
  */
+import { cubeColorField, cubeLayerLabel } from '@/tools/space-time-cube-tool';
 import { AnalysisResult } from './analysis-engine';
 import { FeatureCollection, GeoJSONFeature } from '@/interfaces/data-interfaces';
 import {
@@ -248,10 +249,8 @@ function normalizeSpaceTimeCube(fc: any, _outputIndex: number): FeatureCollectio
   const sliceCount = fc.features[0]?.properties?.time_slice_count ??
     fc.features.reduce((n: number, f: GeoJSONFeature) => Math.max(n, (f.properties?.time_slice_index ?? 0) + 1), 1);
 
-  // Detect whether env data is present so we can choose the right color field
-  const hasEnv = fc.features.some(
-    (f: any) => f.properties?.env_value != null
-  );
+  const colorField = cubeColorField(fc.features);
+  const label = cubeLayerLabel(fc.features);
 
   const features: GeoJSONFeature[] = fc.features.map((f: any) => {
     const props = { ...f.properties };
@@ -285,7 +284,7 @@ function normalizeSpaceTimeCube(fc: any, _outputIndex: number): FeatureCollectio
       props._geojson = JSON.stringify(f.geometry);
     }
 
-    props._layer_config = createSpaceTimeCubeLayerConfig(dataId, hasEnv);
+    props._layer_config = createSpaceTimeCubeLayerConfig(dataId, colorField, label);
 
     return { type: 'Feature' as const, geometry: f.geometry, properties: props };
   });
@@ -313,7 +312,8 @@ function _normalizeStcTrajectory(fc: any): FeatureCollection {
 
 function _normalizeStcGround(fc: any): FeatureCollection {
   const dataId = 'stc-ground';
-  const hasEnv = fc.features.some((f: any) => f.properties?.env_value != null);
+  const colorField = cubeColorField(fc.features);
+  const label = cubeLayerLabel(fc.features, true);
 
   const features: GeoJSONFeature[] = fc.features.map((f: any) => {
     const props = { ...f.properties };
@@ -327,7 +327,7 @@ function _normalizeStcGround(fc: any): FeatureCollection {
     if (!props._geojson && f.geometry) {
       props._geojson = JSON.stringify(f.geometry);
     }
-    props._layer_config = createStcGroundLayerConfig(dataId, hasEnv);
+    props._layer_config = createStcGroundLayerConfig(dataId, colorField, label);
 
     return { type: 'Feature' as const, geometry: f.geometry, properties: props };
   });
@@ -795,18 +795,18 @@ const EXPOSURE_COLOR_RANGE = {
   colors: ['#2166ac', '#4393c3', '#92c5de', '#fddbc7', '#f4a582', '#d6604d', '#b2182b'],
 };
 
-function createSpaceTimeCubeLayerConfig(dataId: string, hasEnv: boolean): any {
+function createSpaceTimeCubeLayerConfig(dataId: string, colorField: string, label: string): any {
   return {
     type: 'geojson',
     config: {
       dataId,
       columnMode: 'geojson',
-      label: 'Space-Time Cube',
+      label,
       columns: { geojson: '_geojson' },
       isVisible: true,
       color: COLORS.AQUARIUM,
-      colorRange: hasEnv ? EXPOSURE_COLOR_RANGE : {
-        name: 'Count',
+      colorRange: colorField === 'env_value' ? EXPOSURE_COLOR_RANGE : {
+        name: colorField === 'count' ? 'Count' : colorField.replace(/_/g, ' '),
         type: 'sequential',
         category: 'Custom',
         colors: ['#edf8fb', '#b2e2e2', '#66c2a4', '#2ca25f', '#006d2c'],
@@ -831,9 +831,9 @@ function createSpaceTimeCubeLayerConfig(dataId: string, hasEnv: boolean): any {
     },
     visualChannels: {
       heightScale: 'linear',
-      colorField: hasEnv
-        ? { name: 'env_value', type: 'real' }
-        : { name: 'count', type: 'integer' },
+      colorField: {
+        name: colorField, type: ['env_value', 'person_minutes'].includes(colorField) ? 'real' : 'integer',
+      },
       colorScale: 'quantize',
       strokeColorField: null,
       strokeColorScale: 'quantile',
@@ -842,18 +842,18 @@ function createSpaceTimeCubeLayerConfig(dataId: string, hasEnv: boolean): any {
   };
 }
 
-function createStcGroundLayerConfig(dataId: string, hasEnv: boolean): any {
+function createStcGroundLayerConfig(dataId: string, colorField: string, label: string): any {
   return {
     type: 'geojson',
     config: {
       dataId,
       columnMode: 'geojson',
-      label: 'Space-Time Cube (Ground)',
+      label,
       columns: { geojson: '_geojson' },
       isVisible: true,
       color: COLORS.AQUARIUM,
-      colorRange: hasEnv ? EXPOSURE_COLOR_RANGE : {
-        name: 'Count',
+      colorRange: colorField === 'env_value' ? EXPOSURE_COLOR_RANGE : {
+        name: colorField === 'count' ? 'Count' : colorField.replace(/_/g, ' '),
         type: 'sequential',
         category: 'Custom',
         colors: ['#edf8fb', '#b2e2e2', '#66c2a4', '#2ca25f', '#006d2c'],
@@ -870,9 +870,9 @@ function createStcGroundLayerConfig(dataId: string, hasEnv: boolean): any {
       hidden: false,
     },
     visualChannels: {
-      colorField: hasEnv
-        ? { name: 'env_value', type: 'real' }
-        : { name: 'count', type: 'integer' },
+      colorField: {
+        name: colorField, type: ['env_value', 'person_minutes'].includes(colorField) ? 'real' : 'integer',
+      },
       colorScale: 'quantize',
       strokeColorField: null,
       strokeColorScale: 'quantile',

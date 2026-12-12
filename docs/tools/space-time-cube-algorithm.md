@@ -1,19 +1,24 @@
 # Space-Time Cube — Algorithm
 
-> How the tool bins trajectory points into a grid of cubes through time, and
-> optionally measures environmental exposure along the path.
+> How the tool bins fixes, divides reconstructed paths across cells, counts
+> individuals and averages environmental readings.
 
 This page describes the **computation** behind the Space-Time Cube tool. For the
 options that control it, see the [Space-Time Cube parameters](/tools/space-time-cube)
 page. For the underlying theory, see [Core Concepts](/guide/concepts).
 
 ::: info Where this runs
-The browser matches environmental readings locally and sends the enriched
-trajectory to the Flask backend (`POST /api/v1/tools/space-time-cube/execute`)
-for grid aggregation. The environmental grid stays on the device.
+The browser matches environmental readings locally. In point mode it sends
+an enriched trajectory to Flask. In dynamic mode it sends the trajectory
+to obtain sample locations, then resubmits it with the matched values.
+The environmental grid stays on the device. See the
+[API contract](/reference/api#dynamic-environmental-exposure).
 :::
 
 ## Pipeline at a glance
+
+The default point pipeline is shown below. [Dynamic exposure](#dynamic-environmental-exposure)
+uses [reconstructed intervals](#presence-measures) before allocating time to cells.
 
 ```
 parse points & time ──▶ build ground grid ──▶ choose time slices
@@ -94,6 +99,72 @@ z_base(slice_i) = i · cell_height
 
 Each **non-empty** cube becomes a 3D square `Polygon` at its `z_base`.
 
+## Presence measures
+
+For estimated person-minutes, unique individuals and dynamic exposure, the backend groups
+fixes by person and optional track, then sorts each track by UTC time.
+Unparseable times invalidate duration estimates for their track. Invalid
+positions or conflicting positions at a timestamp interrupt continuity.
+Duplicate fixes remain in point counts and collapse for interpolation.
+
+For each consecutive pair, test the original interval against the gap
+limit before intersecting with the planned window. Strict skips intervals
+longer than the limit. Linear also interpolates those intervals. Neither
+mode extrapolates past a track's endpoints or connects separate sessions.
+If two eligible tracks overlap for one person, count matching paths once
+and mark conflicting portions unknown.
+
+Each eligible interval follows a constant-speed straight line in the
+Cube's local longitude/latitude grid. The grid approximates meter spacing
+at the center latitude. For an explicit size the presence grid aligns
+to multiples of the longitude and latitude steps from zero, keeping
+the grid stable when sampling density changes over the same extent.
+Auto sizing can move the boundaries. Use local study extents and avoid paths crossing
+the antimeridian. The calculation has no road constraints. Stationary
+endpoints retain elapsed time under the same gap rules as moving endpoints.
+
+Clip the line to the study polygon, split at slice boundaries, then find
+the fractions of each remaining segment at grid crossings. For consecutive
+fractions `u` and `v` of a segment lasting `d` seconds, add
+`(v − u) × d / 60` person-minutes to the midpoint's cell. A cell includes
+its lower edges. Merge simultaneous crossings. Track distinct people with
+positive allocated time and take the union across slices for the ground
+projection. Preserve cells with fixes or positive duration. The trajectory
+layer shows only reconstructed portions.
+
+The [worked example](../contributing/time-weighted-trajectories.md#worked-example-for-one-person)
+shows how a 60-minute window can contain 22 reconstructed minutes.
+
+## Dynamic environmental exposure
+
+Start with the reconstructed intervals clipped to the window and area.
+Split at every UTC hour boundary. For a piece lasting `s` seconds and
+covering `d` meters, take `max(1, ceil(s / sampleStepSeconds), ceil(d / sampleSpacingMeters))`
+equal subintervals. Distances use a local approximation of 111,195 meters
+per degree of latitude with longitude scaled by the cosine of the midpoint
+latitude. The method assumes a local study area.
+
+At each subinterval midpoint, find the nearest valid environmental point
+in that UTC hour within `maxMatchMeters`. A dated `timestamp` supplies the
+specific hour. An `hour` profile can supply a repeating daily field.
+Apply the midpoint reading to the entire subinterval. A missing hour,
+invalid readings or a distant match contribute only to unmatched time.
+This approximation can miss short changes between samples.
+
+Let `w` be duration in hours and `c` the matched reading. For a scalar,
+the cumulative exposure is `Σ(c × w)`, the mean is `Σ(c × w) / Σw`
+and time above threshold sums `w` only where `c > threshold`.
+For compatible equivalent sound levels in dB or dBA, report
+`10 log₁₀[Σ(w × 10^(c/10)) / Σw]` and omit the scalar integral.
+Without matches these metrics are null. Coverage divides matched time
+by all reconstructed in-area time and is null for a zero denominator.
+
+Accumulate by person before splitting the samples at display slice and
+grid boundaries. Allocate the same reading to each piece for its actual
+duration. Pool weighted sums and durations to derive the ground projection
+and overall result. Display resolution therefore leaves the sampling
+locations and overall exposure unchanged.
+
 ## 5. Count mode
 
 Without an environment dataset, each cube simply tallies how many trajectory
@@ -102,7 +173,7 @@ one slice.
 
 ## 6. Exposure mode
 
-With an environment dataset, each point carries an environmental value (e.g.
+In point mode with an environment dataset, each point carries an environmental value (e.g.
 noise or pollution). Two running arrays accumulate the **sum** and **count** of
 valid (non-NaN) values per cube, and the cube's exposure is their ratio:
 
@@ -132,8 +203,9 @@ When **Show 2D Ground Projection** is on, the cube stack is collapsed over time
 (`sum` along the time axis) into a flat grid at Z = 0:
 
 - **count mode** — total points per ground cell across the whole period;
-- **exposure mode** — mean exposure per ground cell, computed by summing the
+- **point exposure** — mean exposure per ground cell, computed by summing the
   per-slice sums and counts before dividing.
+- **dynamic exposure** — time-weighted mean over all matched intervals in a ground cell.
 
 ## 8. Multiple trajectories and time alignment
 
@@ -152,7 +224,14 @@ Cube features are 3D square `Polygon`s with these key properties:
 | Property | Meaning |
 |----------|---------|
 | `count` | Number of points in the cube. |
-| `env_value` | Mean exposure in the cube (exposure mode; `null` if none). |
+| `person_minutes` | Estimated person-minutes, including passage and stationary time, in presence modes. |
+| `unique_individuals` | Number of people with positive time in the cell, in presence modes. |
+| `cube_measure` | Selected measure for reconstructed paths. |
+| `env_value` | Environmental mean by fix or by matched time, depending on the mode. Null without matches. |
+| `env_field`, `env_unit` | Dynamic indicator and unit. |
+| `matched_minutes`, `exposure_coverage` | Matched person-minutes and fraction of reconstructed time matched. |
+| `exposure_integral` | Scalar exposure accumulated in indicator-hours. |
+| `exposure_threshold`, `above_threshold_minutes` | Optional threshold and matched person-minutes strictly above it. |
 | `z` / `z_axis` | Base height of the slice, in meters. |
 | `_processed_height` | Height of one slice (used for extrusion). |
 | `time_slice_index` | Zero-based ordinal of the slice. |

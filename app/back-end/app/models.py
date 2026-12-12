@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -66,6 +66,21 @@ class STKDEOptions(BaseModel):
 
 class SpaceTimeCubeOptions(BaseModel):
     model_config = ConfigDict(extra="ignore")
+    cubeMeasure: Literal[
+        "point_count", "person_minutes", "unique_individuals", "dynamic_exposure"
+    ] = "point_count"
+    exposureThreshold: float | None = Field(default=None, allow_inf_nan=False)
+    exposureUnit: str = Field(default="auto", max_length=40)
+    maxMatchMeters: float = Field(default=2000, gt=0, allow_inf_nan=False)
+    sampleStepSeconds: float = Field(default=60, ge=1, allow_inf_nan=False)
+    sampleSpacingMeters: float = Field(default=100, ge=1, allow_inf_nan=False)
+    singlePerson: bool = False
+    trackIdField: str | None = None
+    gapHandling: Literal["strict", "linear"] = "strict"
+    maxGapMinutes: float = Field(default=15, gt=0, allow_inf_nan=False)
+    observationStart: str | None = None
+    observationEnd: str | None = None
+    qualityPreview: bool = Field(default=False, description="Only compute trajectory quality.")
     cellSize: float | None = None  # legacy grid cell side length in degrees; None/0 → auto-detect
     cellSizeMeters: float | None = None  # grid cell side length in meters; takes precedence over cellSize
     timeSlices: int = 10
@@ -73,7 +88,7 @@ class SpaceTimeCubeOptions(BaseModel):
     timeSliceMethod: Literal["equal_interval", "equal_count", "fixed_duration"] = "equal_interval"
     sliceDurationHours: float | None = None  # fixed_duration: hours per slice; None/0 → auto
     sliceAnchor: str | None = None  # fixed_duration: ISO/epoch origin aligning slice boundaries
-    envField: str | None = None  # pre-joined exposure field on trajectory (e.g. 'env_exposure')
+    envField: str | None = None  # pre-joined point property or dynamic environmental indicator
     userIdField: str | None = None  # column identifying each trajectory/user
     alignUserTime: bool = False  # measure time elapsed from each trajectory's own start
     groundProjection: bool = False  # also emit a flat Z=0 grid aggregated over time
@@ -117,6 +132,15 @@ class ToolMetadata(BaseModel):
 # Request
 # ---------------------------------------------------------------------------
 
+class ExposureSamples(BaseModel):
+    planId: str
+    values: list[
+        Annotated[float, Field(strict=True, allow_inf_nan=False)]
+        | Literal["too_far", "invalid_value"]
+        | None
+    ] = Field(max_length=250_000)
+
+
 class ExecuteRequest(BaseModel):
     data: dict[str, Any] = Field(
         default_factory=lambda: {"type": "FeatureCollection", "features": []}
@@ -127,6 +151,7 @@ class ExecuteRequest(BaseModel):
     # Optional user-defined research area (GeoJSON Feature or FeatureCollection of
     # polygons). When present, every output is filtered to features intersecting it.
     researchArea: dict[str, Any] | None = None
+    exposureSamples: ExposureSamples | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -153,6 +178,9 @@ class RunMeta(BaseModel):
     params: dict[str, Any]
     summary: RunSummary
     warnings: list[str]
+    trajectoryQuality: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
+    exposurePlan: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
+    dynamicExposure: dict[str, Any] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 # ---------------------------------------------------------------------------

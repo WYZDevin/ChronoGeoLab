@@ -119,6 +119,13 @@ export default defineConfig({
             { text: 'Adding or Updating a Tool', link: '/contributing/adding-a-tool' },
           ],
         },
+        {
+          text: 'Research proposals',
+          items: [
+            { text: 'Space-Time Cube roadmap', link: '/contributing/space-time-cube-roadmap' },
+            { text: 'Time-weighted trajectories and data quality', link: '/contributing/time-weighted-trajectories' },
+          ],
+        },
       ],
     },
 

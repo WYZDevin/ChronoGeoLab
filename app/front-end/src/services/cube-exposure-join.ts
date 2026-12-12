@@ -1,5 +1,6 @@
 import type { FeatureCollection } from '@/interfaces/data-interfaces';
-import { matchExposure, type ExposureInput } from './cube-exposure';
+import type { ExposureSamples } from '@/interfaces/cube-exposure';
+import { matchExposure, TOO_FAR, INVALID_READING, type ExposureInput, type DynamicExposureInput, type PointExposureInput } from './cube-exposure';
 import type { ExposureJob, ExposureReply } from './cube-exposure.worker';
 import { getLargeFile } from './large-file-cache';
 
@@ -47,13 +48,27 @@ async function runWorker({ environment, ...input }: ExposureInput, signal?: Abor
   }
 }
 
-export async function joinCubeExposure(input: ExposureInput, signal?: AbortSignal): Promise<FeatureCollection> {
+async function readings(input: ExposureInput, signal?: AbortSignal): Promise<Float64Array> {
   signal?.throwIfAborted();
   const environment = input.environment ?? (input.datasetId ? getLargeFile(input.datasetId) : undefined);
   const job = { ...input, environment };
-  const values = environment && environment.features.length + input.trajectory.features.length <= 2000
+  const count = input.plan ? input.plan.points.length : input.trajectory.features.length;
+  return environment && environment.features.length + count <= 2000
     ? matchExposure(job)
-    : await runWorker(job, signal);
+    : runWorker(job, signal);
+}
+
+export async function sampleCubeExposure(input: DynamicExposureInput, signal?: AbortSignal): Promise<ExposureSamples> {
+  const values = await readings(input, signal);
+  return {
+    planId: input.plan.planId,
+    values: Array.from(values, v => v === TOO_FAR ? 'too_far'
+      : v === INVALID_READING ? 'invalid_value' : Number.isFinite(v) ? v : null),
+  };
+}
+
+export async function joinCubeExposure(input: PointExposureInput, signal?: AbortSignal): Promise<FeatureCollection> {
+  const values = await readings(input, signal);
   return {
     type: 'FeatureCollection',
     features: input.trajectory.features.map((f, i) => ({

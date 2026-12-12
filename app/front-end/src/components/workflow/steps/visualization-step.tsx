@@ -9,11 +9,15 @@ import { exportAnalysisGeoJSON } from '../../../services/export-service';
 import { AlertTriangle, CheckCircle2, Download, LocateFixed, Plus, RotateCcw } from 'lucide-react';
 import type { MapViewState } from '@/interfaces/map-types';
 import { buildAnalysisRequest } from '@/services/analysis-request';
+import { ensureLargeFile } from '@/services/large-file-cache';
+import { isLargeFileStub } from '@/services/persistence-service';
 import { selectActiveResearchArea } from '../../../stores/research-area-slice';
 import { clearSelectedAnchor, setViewState } from '../../../stores/map-slice';
 import { BackendProgress } from '../../custom-components/backend-progress';
 import { PrismAnchorRow } from '../../prism-anchor-row';
 import { SavePresetButtons } from '@/components/analysis-presets/preset-controls';
+import { QualityReport } from '@/components/cube-quality';
+import { CubeExposureReport } from '@/components/cube-exposure-report';
 import { capturePreferences, captureToolPreset } from '@/services/analysis-presets';
 
 const VisualizationStep = () => {
@@ -55,10 +59,18 @@ const VisualizationStep = () => {
         requestController.current = controller;
 
         try {
+            const source = selectedDataSourceId ? dataSourcesById[selectedDataSourceId] : undefined;
+            let data = selectedData;
+            if (source && isLargeFileStub(source)) {
+                const fullData = await ensureLargeFile(source.id);
+                if (controller.signal.aborted) return;
+                if (!fullData) throw new Error(`The full data for "${source.name}" is missing. Upload the original file again.`);
+                data = fullData;
+            }
             const request = buildAnalysisRequest({
                 toolId: selectedToolId,
                 signal: controller.signal,
-                data: selectedData,
+                data,
                 dataSourceId: selectedDataSourceId,
                 attributes: fieldMapping ?? undefined,
                 mode: executionMode ?? 'frontend',
@@ -247,6 +259,15 @@ const VisualizationStep = () => {
                                 </ul>
                             </div>
                         )}
+                    </section>
+                )}
+
+                {analysisResult?.runMeta?.dynamicExposure && (
+                    <CubeExposureReport report={analysisResult.runMeta.dynamicExposure} />
+                )}
+                {analysisResult?.runMeta?.trajectoryQuality && (
+                    <section className="p-4">
+                        <QualityReport report={analysisResult.runMeta.trajectoryQuality} />
                     </section>
                 )}
 

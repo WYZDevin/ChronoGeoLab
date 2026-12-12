@@ -7,7 +7,7 @@ timestamped point trajectory and produces an interactive map result.
 |------|--------------------|--------|:-----------:|
 | [3D Trajectory](/tools/trajectory-3d) | Where and when did the subject move? | Time-geographic space-time path ([algorithm](/tools/trajectory-3d-algorithm)) | Yes |
 | [Space-Time Kernel Density](/tools/stkde) | Where and when does activity concentrate? | Space-time KDE ([algorithm](/tools/stkde-algorithm)) | Yes |
-| [Space-Time Cube](/tools/space-time-cube) | What was the exposure along the path? | `(x, y, t)` grid aggregation plus optional environment join ([algorithm](/tools/space-time-cube-algorithm)) | — |
+| [Space-Time Cube](/tools/space-time-cube) | Where did people spend time and what conditions did they encounter? | Counts, person-minutes, distinct people, environmental means and [dynamic exposure by person](/tools/space-time-cube#measure-dynamic-exposure) ([algorithm](/tools/space-time-cube-algorithm)) | — |
 | [Space-Time Prism](/tools/space-time-prism) | Where could the subject have been? | Two-anchor road-network potential path area ([algorithm](/tools/space-time-prism-algorithm)) | Yes |
 
 Each tool's page documents its **parameters**; a companion **Algorithm** page

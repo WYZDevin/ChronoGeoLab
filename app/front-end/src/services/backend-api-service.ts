@@ -4,6 +4,7 @@
  */
 
 import type { AssistantRequest } from './assistant/contracts';
+import type { ExposureSamples } from '@/interfaces/cube-exposure';
 
 export interface BackendToolInfo {
   id: string;
@@ -164,7 +165,8 @@ class BackendApiService {
     attributes?: Record<string, any>,
     sourceDatasetIds?: string[],
     researchArea?: any,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    exposureSamples?: ExposureSamples,
   ): Promise<any | null> {
     try {
       const res = await fetch(`${this._baseUrl}/api/v1/tools/${toolId}/execute`, {
@@ -176,6 +178,7 @@ class BackendApiService {
           attributes: attributes ?? {},
           sourceDatasetIds: sourceDatasetIds ?? [],
           ...(researchArea ? { researchArea } : {}),
+          ...(exposureSamples ? { exposureSamples } : {}),
         }),
       });
       if (!res.ok) {

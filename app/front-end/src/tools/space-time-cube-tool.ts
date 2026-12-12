@@ -2,12 +2,49 @@ import { SimpleTool, ToolOptionSchema } from '@/interfaces/simple-tool';
 import { FeatureCollection } from '@/interfaces/data-interfaces';
 import { AttributeMapping } from '@/interfaces/attribute-mapping';
 
+const presence = { key: 'cubeMeasure', oneOf: ['person_minutes', 'unique_individuals', 'dynamic_exposure'] };
+const points = { key: 'cubeMeasure', oneOf: ['point_count'] };
+const environment = { key: 'cubeMeasure', oneOf: ['point_count', 'dynamic_exposure'] };
+const dynamic = { key: 'cubeMeasure', oneOf: ['dynamic_exposure'] };
+
+export function isPresenceMeasure(value: unknown) {
+  return presence.oneOf.some(measure => measure === value);
+}
+
+export function cubeMeasureHelp(measure: unknown, hasEnvironment: boolean) {
+  if (measure === 'dynamic_exposure') {
+    return 'Color shows the time-weighted environmental mean along the path. Results include matched time, cumulative exposure and a summary for each person.';
+  }
+  if (measure === 'person_minutes') {
+    return 'Color shows total time in this cell during the slice. Two people spending 10 minutes each contribute 20 person-minutes.';
+  }
+  if (measure === 'unique_individuals') {
+    return 'Color shows how many people spent time in this cell during the slice. Each person counts once, even if they return.';
+  }
+  return hasEnvironment
+    ? 'Color shows the average environmental reading at matched GPS points in this cell and time slice. Each matched point has equal weight.'
+    : 'Color shows how many GPS points fall in this cell and time slice. Add an environment dataset to show the mean reading instead.';
+}
+
+export function cubeColorField(features: GeoJSON.Feature[]) {
+  const measure = features[0]?.properties?.cube_measure;
+  if (measure === 'dynamic_exposure') return 'env_value';
+  if (measure === 'person_minutes' || measure === 'unique_individuals') return measure;
+  return features.some(f => f.properties?.env_value != null) ? 'env_value' : 'count';
+}
+
+export function cubeLayerLabel(features: GeoJSON.Feature[], ground = false) {
+  const props = features[0]?.properties;
+  if (props?.cube_measure === 'dynamic_exposure' && props.env_field) {
+    const title = ground ? 'Ground mean' : 'Time-weighted mean';
+    return `${title} · ${props.env_field} (${props.env_unit})`;
+  }
+  return ground ? 'Space-Time Cube (Ground)' : 'Space-Time Cube';
+}
+
 /**
- * Space-Time Cube Tool - Backend-only
- *
- * Visualizes spatio-temporal data as 3D cubes (raster cells through time).
- * All computation happens on the backend; this stub provides the tool
- * definition so the UI can show it in the tool picker and route execution.
+ * The backend builds the cube. The browser matches environmental readings
+ * locally for point averages and dynamic exposure.
  */
 export class SpaceTimeCubeTool implements SimpleTool {
   id = 'space-time-cube';
@@ -26,6 +63,51 @@ export class SpaceTimeCubeTool implements SimpleTool {
 
   getOptionSchema(): ToolOptionSchema[] {
     return [
+      {
+        key: 'cubeMeasure', type: 'select', label: 'What should each cube show?', defaultValue: 'point_count',
+        group: 'Analysis',
+        options: [
+          { label: 'GPS point count / environmental mean', value: 'point_count' },
+          { label: 'Dynamic environmental exposure', value: 'dynamic_exposure' },
+          { label: 'Estimated person-minutes', value: 'person_minutes' },
+          { label: 'Unique individuals', value: 'unique_individuals' },
+        ],
+      },
+      {
+        key: 'userIdField', type: 'field', label: 'Person / Trajectory ID Column',
+        description: 'Keep people separate. For presence measures choose a person ID and use a separate track ID for trips.',
+        defaultValue: '', group: 'Analysis',
+      },
+      {
+        key: 'singlePerson', type: 'boolean', label: 'This dataset covers one person',
+        group: 'Trajectory quality', defaultValue: false, visibleWhen: presence,
+      },
+      {
+        key: 'trackIdField', type: 'field', label: 'Track ID within person (optional)',
+        description: 'Never connect separate trips or sessions.',
+        group: 'Trajectory quality', defaultValue: '', visibleWhen: presence,
+      },
+      {
+        key: 'gapHandling', type: 'select', label: 'Gap handling', defaultValue: 'strict',
+        group: 'Trajectory quality', visibleWhen: presence,
+        options: [
+          { label: 'Strict · leave long gaps unknown', value: 'strict' },
+          { label: 'Linear · interpolate across long gaps', value: 'linear' },
+        ],
+      },
+      {
+        key: 'maxGapMinutes', type: 'number', label: 'Gap limit (minutes)',
+        description: 'Strict mode excludes the full interval above this limit. Linear mode includes it and reports the extra time separately.',
+        min: 0.001, step: 'any', defaultValue: 15, group: 'Trajectory quality', visibleWhen: presence,
+      },
+      {
+        key: 'observationStart', type: 'datetime', label: 'Planned start (UTC, optional)',
+        defaultValue: '', group: 'Trajectory quality', visibleWhen: presence,
+      },
+      {
+        key: 'observationEnd', type: 'datetime', label: 'Planned end (UTC, optional)',
+        defaultValue: '', group: 'Trajectory quality', visibleWhen: presence,
+      },
       {
         key: 'cellSizeMeters',
         type: 'number',
@@ -107,20 +189,13 @@ export class SpaceTimeCubeTool implements SimpleTool {
         key: 'groundProjection',
         type: 'boolean',
         label: 'Show 2D Ground Projection',
-        description: 'Also draw a flat grid on the map plane (Z=0) aggregating the cube stack over time — total point count (or mean exposure) per cell, seen from above.',
+        description: 'Aggregate the selected measure over all slices. Unique individuals are counted once per ground cell.',
         defaultValue: false,
         group: 'Display',
       },
       {
-        key: 'userIdField',
-        type: 'field',
-        label: 'Trajectory ID Column',
-        description: 'Optional. Column identifying each trajectory/user. Required to enable "Align Start Times".',
-        defaultValue: '',
-        group: 'Trajectory & time alignment',
-      },
-      {
         key: 'alignUserTime',
+        visibleWhen: points,
         type: 'boolean',
         label: 'Align Start Times (Normalize Time)',
         requires: 'userIdField',
@@ -130,21 +205,52 @@ export class SpaceTimeCubeTool implements SimpleTool {
       },
       {
         key: 'envDataset',
+        visibleWhen: environment,
         type: 'dataset',
         label: 'Environment Dataset',
-        description: 'Optional point grid with a numeric indicator. Use timestamp for dated UTC hours or hour (0–23) for a profile that repeats every day. Times without a zone use UTC.',
+        description: 'Use a point grid with timestamp for dated UTC hours or hour (0–23) for a daily profile. Required for dynamic exposure.',
         required: false,
         defaultValue: null,
         group: 'Environmental exposure',
       },
       {
         key: 'envField',
+        visibleWhen: environment,
         type: 'field',
         label: 'Environmental Indicator',
-        description: 'Choose a measurement such as noise_db. None selects the first numeric indicator automatically.',
+        description: 'Choose a numeric indicator such as pm25_ug_m3. Point mode can select the first numeric field automatically.',
         sourceDatasetOptionKey: 'envDataset',
         defaultValue: '',
         group: 'Environmental exposure',
+      },
+      {
+        key: 'exposureUnit', type: 'select', label: 'Indicator unit', defaultValue: 'auto',
+        group: 'Environmental exposure', visibleWhen: dynamic,
+        options: [
+          { label: 'Detect from field name', value: 'auto' },
+          ...['µg/m³', 'mg/m³', 'ppm', 'ppb', '°C', 'dB', 'dBA', 'units'].map(value => ({ label: value, value })),
+        ],
+        note: 'Use dB or dBA only for comparable equivalent sound levels. These use an energy mean and omit the scalar integral.',
+      },
+      {
+        key: 'exposureThreshold', type: 'number', label: 'Exposure threshold (optional)',
+        group: 'Environmental exposure', visibleWhen: dynamic, defaultValue: '', step: 'any', required: false,
+        description: 'Report time strictly above this value in the indicator’s unit. Leave blank to skip.',
+      },
+      {
+        key: 'maxMatchMeters', type: 'number', label: 'Maximum match distance (m)',
+        group: 'Environmental exposure', visibleWhen: dynamic, defaultValue: 2000, min: 1, step: 'any',
+        description: 'Exclude time when the nearest valid reading in the same hour is farther away.',
+      },
+      {
+        key: 'sampleStepSeconds', type: 'number', label: 'Maximum sampling interval (s)',
+        group: 'Exposure sampling', visibleWhen: dynamic, defaultValue: 60, min: 1, step: 'any',
+        description: 'Split each valid path interval at UTC hour changes and at least this frequently.',
+      },
+      {
+        key: 'sampleSpacingMeters', type: 'number', label: 'Maximum sampling distance (m)',
+        group: 'Exposure sampling', visibleWhen: dynamic, defaultValue: 100, min: 1, step: 'any',
+        description: 'Sample once per subsegment at its midpoint. Halve both step limits to check sensitivity.',
       },
     ];
   }

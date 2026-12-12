@@ -56,6 +56,13 @@ Follow the [step-by-step playbook](/contributing/adding-a-tool) — it covers
 the backend and frontend skeletons, registration, the response normalizer,
 field-name conventions, tests, and documentation.
 
+## Research proposals
+
+The [Space-Time Cube roadmap](./space-time-cube-roadmap.md) connects activity
+spaces, environmental exposure and feasible activities. Start with the
+[time-weighted trajectory and data quality proposal](./time-weighted-trajectories.md)
+to review the first phase and reproduce the gap sensitivity example.
+
 ## Validation before a PR
 
 | Area | Commands |

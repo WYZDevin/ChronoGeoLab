@@ -7,6 +7,7 @@ import { AnalysisResult } from '@/services/analysis-engine';
 import { createVisualizationService } from '@/services/visualization-service';
 import { extractAxesContext, createSharedAxes } from '@/utils/axes-utils';
 import { PROCESSED_HEIGHT_FIELD, PROCESSED_TIME_FIELD, COLORS } from '@/utils/constants';
+import { cubeColorField, cubeLayerLabel } from '@/tools/space-time-cube-tool';
 import { ToolUtils } from '@/tools/tool-utils';
 
 interface DeckAdapterProps {
@@ -539,10 +540,8 @@ export function buildDescriptorForDataset(
 
   // --- Space-Time Cube (3D extruded polygons with color field) ---
   if (dsType.startsWith('space-time-cube')) {
-    // Colour by environmental exposure when present (env_value), otherwise by
-    // point count. buildColorAccessor needs an explicit domain, so derive it.
-    const hasEnv = dataset.features.some(f => f.properties?.env_value != null);
-    const colorField = hasEnv ? 'env_value' : 'count';
+    const colorField = cubeColorField(dataset.features);
+    const hasEnv = colorField === 'env_value';
     let lo = Infinity;
     let hi = -Infinity;
     for (const f of dataset.features) {
@@ -557,7 +556,7 @@ export function buildDescriptorForDataset(
       id: `${datasetId}-layer-${ts}`,
       type: 'geojson',
       datasetId,
-      label: 'Space-Time Cube',
+      label: cubeLayerLabel(dataset.features),
       isVisible: true,
       opacity: 0.6,
       color: COLORS.AQUARIUM as [number, number, number],
@@ -578,11 +577,10 @@ export function buildDescriptorForDataset(
     };
   }
 
-  // --- Space-Time Cube 2D ground projection (flat polygons at Z=0, aggregated
-  //     over time, coloured by exposure when present else by total count) ---
+  // Space-Time Cube ground projection aggregates the selected measure across all slices.
   if (dsType === 'stc-ground') {
-    const hasEnv = dataset.features.some(f => f.properties?.env_value != null);
-    const colorField = hasEnv ? 'env_value' : 'count';
+    const colorField = cubeColorField(dataset.features);
+    const hasEnv = colorField === 'env_value';
     let lo = Infinity;
     let hi = -Infinity;
     for (const f of dataset.features) {
@@ -597,7 +595,7 @@ export function buildDescriptorForDataset(
       id: `${datasetId}-layer-${ts}`,
       type: 'geojson',
       datasetId,
-      label: 'Space-Time Cube (Ground)',
+      label: cubeLayerLabel(dataset.features, true),
       isVisible: true,
       opacity: 0.7,
       color: COLORS.AQUARIUM as [number, number, number],

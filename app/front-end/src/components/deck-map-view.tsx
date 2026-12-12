@@ -409,7 +409,7 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
     // extrusion height and time-order bookkeeping into the tooltip. Detected by
     // the cell signature (time_slice_index + count) because deck-adapter strips
     // _dataset_type from feature properties before rendering.
-    if ('time_slice_index' in properties && 'count' in properties) {
+    if (('time_slice_index' in properties || properties.ground_projection) && 'count' in properties) {
       const cube = buildCubeTooltipProps(properties);
       if (Object.keys(cube).length === 0) {
         setHoverInfo(null);
@@ -754,8 +754,27 @@ function buildCubeTooltipProps(properties: Record<string, unknown>): Record<stri
   // dataset was joined, plus the point count and the slice time.
   const out: Record<string, unknown> = {};
 
+  if (typeof properties.person_minutes === 'number') {
+    out['Estimated person-minutes'] = Number(properties.person_minutes.toPrecision(5));
+    out['Unique individuals'] = properties.unique_individuals;
+    if (properties.time_range) out['Interval (UTC)'] = properties.time_range;
+  }
+
   const exposure = properties.env_value;
-  if (typeof exposure === 'number' && Number.isFinite(exposure)) {
+  if (properties.cube_measure === 'dynamic_exposure') {
+    const unit = properties.env_unit;
+    out['Mean · ' + properties.env_field] = typeof exposure === 'number' ? exposure.toFixed(2) + ' ' + unit : 'No match';
+    if (typeof properties.exposure_integral === 'number') {
+      out['Cumulative exposure'] = properties.exposure_integral.toFixed(3) + ' ' + unit + '·h';
+    }
+    if (typeof properties.exposure_coverage === 'number') {
+      out['Exposure coverage'] = (100 * properties.exposure_coverage).toFixed(1) + '%';
+    }
+    if (typeof properties.matched_minutes === 'number') out['Matched minutes'] = properties.matched_minutes.toFixed(2);
+    if (typeof properties.above_threshold_minutes === 'number') {
+      out['Minutes above ' + properties.exposure_threshold + ' ' + unit] = properties.above_threshold_minutes.toFixed(2);
+    }
+  } else if (typeof exposure === 'number' && Number.isFinite(exposure)) {
     out['Exposure'] = exposure.toFixed(2);
   }
 
@@ -765,7 +784,7 @@ function buildCubeTooltipProps(properties: Record<string, unknown>): Record<stri
   }
 
   const timeValue = properties.time_value;
-  if (typeof timeValue === 'string') {
+  if (typeof timeValue === 'string' && !out['Interval (UTC)']) {
     const d = new Date(timeValue);
     if (!isNaN(d.getTime())) out['Time'] = d.toLocaleString();
   }

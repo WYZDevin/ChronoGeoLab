@@ -119,7 +119,7 @@ in `runMeta.warnings`.
 (including numeric strings) is interpreted as Unix seconds below `1e12` in
 absolute value and milliseconds otherwise.
 
-For exposure analysis, supply a numeric property on trajectory points and
+For point-based exposure, supply a numeric property on trajectory points and
 name it in `options.envField`. The web app performs the grid join locally and
 sends `env_exposure` as that field. A missing requested field or an exposure
 field with no finite readings returns HTTP 400. Partial coverage adds a
@@ -130,6 +130,116 @@ The first output contains occupied cells. Each cell includes a zero-based
 before research-area filtering, and the display interval in `time_range`.
 Subsequent outputs contain 3D path segments when available and a flat grid
 when `groundProjection` is enabled.
+
+#### Presence and trajectory quality
+
+The default `cubeMeasure` is `point_count`, including the existing optional
+exposure join. To estimate presence, use options like these.
+
+```json
+{
+  "cubeMeasure": "person_minutes",
+  "userIdField": "user_id",
+  "gapHandling": "strict",
+  "maxGapMinutes": 15,
+  "observationStart": "2026-06-15T05:00:00Z",
+  "observationEnd": "2026-06-16T05:00:00Z",
+  "timeSlices": 24,
+  "groundProjection": true
+}
+```
+
+- Both `person_minutes` and `unique_individuals` emit `count`, `person_minutes`,
+  `unique_individuals` and `cube_measure` on stack and ground polygons. Count
+  people with positive time once per output cell. Path features include
+  `time_value`, `end_time` and `duration_seconds`.
+- Supply `userIdField` or explicitly set `singlePerson: true`. Optional
+  `trackIdField` splits each person's sessions. Missing IDs, unpaired or
+  reversed observation bounds, a nonpositive limit, `alignUserTime: true`
+  or an exposure field return HTTP 400 for presence analysis.
+- A shared observation window is optional. Both bounds use ISO timestamps
+  with UTC assumed for unzoned values. Include the start and exclude the end.
+  Test each original interval before clipping. The default `strict` policy
+  skips gaps longer than `maxGapMinutes` (default 15). The `linear` policy
+  estimates those intervals and reports their duration separately.
+- Add `qualityPreview: true` to return a single empty layer and a null bbox
+  with the pre-clip report. This skips grid and map generation. In a full
+  run, `researchArea` clips paths before allocating time. The report also
+  gives `inAreaSeconds` and the effective `grid` origin, degree steps and
+  Unix-second slice edges.
+
+`runMeta.trajectoryQuality` contains `gapHandling`, `maxGapMinutes`,
+`total` and `people`. Both the pooled and individual summaries include
+`strictSeconds` at the selected gap limit and `qualityIndex` on a scale
+from 0 to 100. The index equals `100 × strictSeconds / denominator`,
+rounded to two decimals. Use `plannedSeconds` if supplied, otherwise
+`spanSeconds`. A zero denominator returns null. Pool seconds before
+division. Linear interpolation and spatial clipping do not change the index.
+
+Each summary also includes `rows`, `duplicates`, `conflicts`,
+`invalidTimes`, `invalidPositions`, `outOfOrder`, `longestIntervalSeconds`,
+`spanSeconds`, `plannedSeconds` (null without a schedule), `retainedSeconds`,
+`gapSeconds`, `interpolatedGapSeconds`, `breakSeconds`, `overlapSeconds` and
+`outsideSpanSeconds`. Each strict comparison in `scenarios` includes its
+limit in `minutes`, retained `seconds` and `excludedIntervals`. Person rows
+add `person` and a chronological `timeline` of Unix-second `start`, `end`
+and `status`. Adjacent periods with the same status are merged.
+Divide retained seconds by span or planned seconds only for positive
+denominators. See the [presence algorithm](/tools/space-time-cube-algorithm#presence-measures).
+
+#### Dynamic environmental exposure
+
+Use the same trajectory, person identity, gap, area and window settings as
+presence analysis. Supply these options in the first request to
+`POST /api/v1/tools/space-time-cube/execute`. Here `envField` names a
+numeric indicator in the local environmental grid. The example threshold
+is optional. Omit it to skip threshold statistics.
+
+```json
+{
+  "cubeMeasure": "dynamic_exposure",
+  "userIdField": "user_id",
+  "envField": "pm25_ug_m3",
+  "exposureUnit": "auto",
+  "exposureThreshold": 15,
+  "maxMatchMeters": 2000,
+  "sampleStepSeconds": 60,
+  "sampleSpacingMeters": 100
+}
+```
+
+1. Omit `exposureSamples`. The response contains one empty layer and
+   `runMeta.exposurePlan` with `planId`, `maxMatchMeters` and ordered
+   `points` of the form `[longitude, latitude, unixSeconds]`. An empty
+   reconstructed path or more than 250,000 samples returns HTTP 400.
+   Use `qualityPreview: true` separately for a trajectory-only preview.
+2. Match the nearest valid point within the radius at each sample's UTC
+   hour. Repeat the request with a top-level `exposureSamples` object.
+   Copy the returned `planId` and provide `values` in the exact sample
+   order. Each entry is a finite number (including zero), `null` for a
+   missing hour, `"invalid_value"` for an hour without valid readings
+   or `"too_far"` for a match beyond the radius. The server rebuilds
+   the plan. A mismatched ID or length returns HTTP 400.
+
+The final response includes `runMeta.trajectoryQuality` and
+`runMeta.dynamicExposure`. The latter records `indicator`, `unit`,
+`threshold`, `averaging` (`time` or `energy`), `sampleCount`, gap and
+window settings, the three match and sampling limits, pooled `total`
+and `people` rows keyed by `person`. Both summary levels contain
+`durationSeconds` (reconstructed inside the area), `matchedSeconds`,
+`coverage` (fraction), `mean`, `integral` (indicator-hours),
+`aboveThresholdSeconds`, `missingTimeSeconds`, `invalidValueSeconds`
+and `tooFarSeconds`. With an observation window, `plannedSeconds` and
+`matchedShareOfPlan` give total scheduled time and the fraction with
+matched in-area exposure. Both are null without a schedule.
+Without matches the mean, integral and threshold
+duration are null. A positive duration with zero matches has zero coverage.
+The threshold test is strict and a missing threshold gives null. Sound
+levels use energy averaging and have no scalar integral.
+
+Stack and ground cells carry the [dynamic exposure fields](/tools/space-time-cube-algorithm#_9-output)
+alongside presence measures. Path segments carry `env_exposure`, `env_unit`
+and `color_rgba`. See the [sampling and aggregation rules](/tools/space-time-cube-algorithm#dynamic-environmental-exposure).
 
 ### Space-Time Prism models
 

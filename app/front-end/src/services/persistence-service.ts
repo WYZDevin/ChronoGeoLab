@@ -33,6 +33,10 @@ export interface ProjectData {
   savedAt: string;
 }
 
+export function isLargeFileStub(source: DataSource): boolean {
+  return source.featureCount > 0 && source.data.features.length === 0;
+}
+
 export interface StorageInfo {
   usedBytes: number;
   usedMB: number;

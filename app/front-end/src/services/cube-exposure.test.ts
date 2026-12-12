@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { FeatureCollection, GeoJSONFeature } from '@/interfaces/data-interfaces';
 import { AnalysisEngine } from './analysis-engine';
 import { matchExposure } from './cube-exposure';
-import { joinCubeExposure } from './cube-exposure-join';
+import { joinCubeExposure, sampleCubeExposure } from './cube-exposure-join';
 
 function point(properties: Record<string, unknown>, x = 0, y = 0): GeoJSONFeature {
   return { type: 'Feature', geometry: { type: 'Point', coordinates: [x, y] }, properties };
@@ -83,4 +83,29 @@ it.each([
   expect(result.success).toBe(false);
   expect(result.error).toMatch(error);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('distinguishes true zeros, missing hours, invalid readings and out-of-range samples', async () => {
+  const environment = grid(
+    point({ hour: 10, value: 12 }), point({ timestamp: '2025-01-01T10:00:00Z', value: 0 }),
+    point({ hour: 11, value: 47 }, 0.03), point({ hour: 12, value: null }),
+  );
+  const t = Date.parse('2025-01-01T10:35:00Z') / 1000;
+  const result = await sampleCubeExposure({
+    environment, indicator: 'value',
+    plan: { planId: 'a', maxMatchMeters: 2000, points: [0, 1, 2, 3, 24].map(h => [0, 0, t + h * 3600]) },
+  });
+  expect(result).toEqual({ planId: 'a', values: [0, 'too_far', 'invalid_value', null, 12] });
+});
+
+it('uses a local metric distance at the sample latitude when ranking and limiting matches', async () => {
+  const longitude = point({ hour: 0, value: 12 }, 0.01);
+  longitude.geometry.coordinates[1] = 60;
+  const latitude = point({ hour: 0, value: 40 });
+  latitude.geometry.coordinates[1] = 60.006;
+  const environment = grid(longitude, latitude, ...Array.from({ length: 60 }, (_, i) => point({ hour: 0, value: i }, i)));
+  const result = await sampleCubeExposure({
+    environment, indicator: 'value', plan: { planId: 'b', maxMatchMeters: 600, points: [[0, 60, 0]] },
+  });
+  expect(result.values).toEqual([12]);
 });

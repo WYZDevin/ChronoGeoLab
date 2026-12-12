@@ -43,6 +43,8 @@ def execute_tool(tool_id: str) -> Response | tuple[Response, int]:
             # network prism clips its OSM download extent to it). Kept under a
             # private key out of req.options so it isn't echoed in runMeta.params.
             exec_options = {**req.options, "_researchArea": req.researchArea}
+        if req.exposureSamples is not None:
+            exec_options = {**exec_options, "_exposureSamples": req.exposureSamples}
         result_gdfs = tool.execute(gdf, exec_options, req.attributes)
         if req.researchArea:
             result_gdfs = [filter_to_research_area(r, req.researchArea) for r in result_gdfs]
@@ -68,5 +70,8 @@ def execute_tool(tool_id: str) -> Response | tuple[Response, int]:
         source_dataset_ids=req.sourceDatasetIds,
         start_time=start,
         warnings=warnings or None,
+        trajectory_quality=result_gdfs[0].attrs.get("trajectoryQuality") if result_gdfs else None,
+        exposure_plan=result_gdfs[0].attrs.get("exposurePlan") if result_gdfs else None,
+        dynamic_exposure=result_gdfs[0].attrs.get("dynamicExposure") if result_gdfs else None,
     )
     return jsonify(resp.model_dump())

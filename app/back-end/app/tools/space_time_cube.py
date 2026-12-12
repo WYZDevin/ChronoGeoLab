@@ -3,16 +3,20 @@ Space-Time Cube (STC) tool.
 
 Aggregates trajectory point data into a 3D grid of raster cells (x, y, time).
 
-Without environment data:
+Point mode without environment data:
   Returns Z-stacked count polygons and the 3D path when segments exist.
 
-With environment data (envField present on input features):
+Point mode with environment data (envField present on input features):
   The frontend pre-joins the env dataset to the trajectory, attaching an `env_exposure`
   property to each point.  This tool then:
     - Output 0: STC cubes — one polygon per non-empty (cell, time-slice), colored by
       mean `env_value` (aggregated env_exposure within that cell/slice).
     - Output 1: Trajectory segments — consecutive LineStrings time-sorted, each carrying
       the mean `env_exposure` of its two endpoints, for a colored-line exposure path.
+
+Duration-based modes use disjoint intervals per person. For dynamic exposure
+the first request returns sample midpoints and the second integrates readings
+matched by the client over those intervals.
 """
 
 from __future__ import annotations
@@ -31,6 +35,9 @@ from app.models import AttributeMapping, SpaceTimeCubeOptions
 
 from ..constants import PROCESSED_HEIGHT_FIELD
 from .base import BaseTool
+from .cube_exposure import exposure_color_rgba
+from .cube_intervals import prepare_presence
+from .cube_presence import PresenceGrid, presence_outputs
 from .time_slicing import parse_anchor_seconds, slice_edges
 
 Z_AXIS_FIELD = "z_axis"
@@ -83,33 +90,6 @@ def _parse_time_series(col: pd.Series) -> pd.Series:
     return times.dt.tz_convert(None)
 
 
-# Diverging blue→red ramp; matches the frontend EXPOSURE_COLOR_RANGE so the
-# trajectory line and the cubes read on the same exposure scale.
-_EXPOSURE_RAMP = [
-    (33, 102, 172), (67, 147, 195), (146, 197, 222), (253, 219, 199),
-    (244, 165, 130), (214, 96, 77), (178, 24, 43),
-]
-
-
-def _exposure_color_rgba(value: float | None, lo: float, hi: float, alpha: int = 235) -> list[int]:
-    """Map an exposure value in [lo, hi] to an [r, g, b, a] colour on the ramp."""
-    if value is None or (isinstance(value, float) and math.isnan(value)):
-        return [150, 150, 150, alpha]
-    if hi <= lo:
-        r, g, b = _EXPOSURE_RAMP[-1]
-        return [r, g, b, alpha]
-    t = max(0.0, min(1.0, (value - lo) / (hi - lo)))
-    n = len(_EXPOSURE_RAMP) - 1
-    pos = t * n
-    i0 = int(pos)
-    if i0 >= n:
-        r, g, b = _EXPOSURE_RAMP[-1]
-        return [r, g, b, alpha]
-    frac = pos - i0
-    c0, c1 = _EXPOSURE_RAMP[i0], _EXPOSURE_RAMP[i0 + 1]
-    return [int(round(c0[k] + (c1[k] - c0[k]) * frac)) for k in range(3)] + [alpha]
-
-
 class SpaceTimeCubeTool(BaseTool):
     @property
     def id(self) -> str:
@@ -139,14 +119,29 @@ class SpaceTimeCubeTool(BaseTool):
         if not time_field or time_field not in gdf.columns:
             raise ValueError(f"Time attribute '{time_field}' not found in data")
 
+        # Presence needs the original rows so a bad fix can interrupt a
+        # track. Filter only after the quality pass, before sizing the grid.
+        times = _parse_time_series(gdf[time_field])
+        presence = None
+        if opts.cubeMeasure != "point_count" or opts.qualityPreview:
+            presence = prepare_presence(gdf, times, opts)
+            if opts.qualityPreview:
+                report = gpd.GeoDataFrame(geometry=[], crs="EPSG:4326")
+                report.attrs.update(trajectoryQuality=presence.quality, warnings=presence.warnings)
+                return [report]
+            if not presence.fixes and not presence.segments:
+                raise ValueError("No usable fixes or intervals in the observation window.")
+
         # ── Filter to points only ─────────────────────────────────────────────
-        pts = gdf[gdf.geometry.geom_type == "Point"].reset_index(drop=True)
+        pts = gdf[gdf.geometry.geom_type == "Point"]
+        if presence:
+            pts = pts[~pts.geometry.is_empty]
+            pts = pts[pts.geometry.x.abs().le(180) & pts.geometry.y.abs().le(90)]
         if pts.empty:
             raise ValueError("Space-Time Cube requires Point geometries")
 
-        # Parse timestamps (tolerant of mixed string formats) and drop rows we
-        # could not parse, so binning never sees a NaT-derived epoch.
-        times = _parse_time_series(pts[time_field])
+        times = times.loc[pts.index].reset_index(drop=True)
+        pts = pts.reset_index(drop=True)
         valid = times.notna().values
         if not valid.any():
             raise ValueError(f"Could not parse any timestamps from '{time_field}'")
@@ -184,12 +179,20 @@ class SpaceTimeCubeTool(BaseTool):
                 aligned = True
 
         t_seconds = ((t_epoch_ms - origin_ms) / 1000.0).astype(np.float64)
+        if presence:
+            if presence.window:
+                start, end = presence.window
+                t_min_ms = round(start * 1000)
+                t_seconds = np.array([start, *(t for _, t, _ in presence.fixes), end])
+            else:
+                t_seconds = np.array([t for _, t, _ in presence.fixes])
+            t_seconds -= t_min_ms / 1000
 
         # ── Spatial grid ──────────────────────────────────────────────────────
         minx, miny, maxx, maxy = pts.total_bounds
         pad = _robust_spatial_bandwidth(x, y)
         if pad <= 0:
-            pad = 1e-9
+            pad = 1e-4 if presence else 1e-9
         x_min, y_min = minx - pad, miny - pad
         x_max, y_max = maxx + pad, maxy + pad
         dx, dy = x_max - x_min, y_max - y_min
@@ -218,6 +221,14 @@ class SpaceTimeCubeTool(BaseTool):
 
         n_cols = math.ceil(dx / cell_size_x)
         n_rows = math.ceil(dy / cell_size_y)
+        if presence and user_cell:
+            # Align explicit grids independently of sampling density. Adding
+            # fixes on an existing straight path must not move cell boundaries.
+            x_min = math.floor(minx / cell_size_x) * cell_size_x
+            y_min = math.floor(miny / cell_size_y) * cell_size_y
+            n_cols = max(1, math.floor((maxx - x_min) / cell_size_x) + 1)
+            n_rows = max(1, math.floor((maxy - y_min) / cell_size_y) + 1)
+            dx, dy = n_cols * cell_size_x, n_rows * cell_size_y
 
         # Auto-detected grids use the conservative 50x50 default; explicit user
         # cell sizes can use the same larger cap as STKDE.
@@ -227,6 +238,9 @@ class SpaceTimeCubeTool(BaseTool):
             scale = math.sqrt(max_cells / total_cells)
             n_cols = max(1, int(n_cols * scale))
             n_rows = max(1, int(n_rows * scale))
+            if presence:
+                n_cols, n_rows = min(n_cols, max_cells), min(n_rows, max_cells)
+                presence.warnings.append("Grid coarsened to fit the Cube cell limit.")
             cell_size_x = dx / n_cols
             cell_size_y = dy / n_rows
 
@@ -245,6 +259,9 @@ class SpaceTimeCubeTool(BaseTool):
         # slice_warnings so it surfaces in runMeta.warnings.
         slice_warnings: list[str] = []
         n_slices = max(opts.timeSlices, 1)
+        if presence and n_slices > 240:
+            n_slices = 240
+            slice_warnings.append("Time slice count limited to 240.")
         duration_s = (opts.sliceDurationHours * 3600.0) if opts.sliceDurationHours else None
         anchor_s = None
         has_anchor = isinstance(opts.sliceAnchor, str) and bool(opts.sliceAnchor.strip())
@@ -291,6 +308,21 @@ class SpaceTimeCubeTool(BaseTool):
             for i in range(n_slices)
         ]
 
+        total_h = _optimal_z_height(
+            float(x_centers.min()), float(x_centers.max()),
+            float(y_centers.min()), float(y_centers.max()),
+        )
+        cell_h = total_h / max(n_slices, 1)
+        if presence:
+            presence.warnings.extend(slice_warnings)
+            grid = PresenceGrid(
+                x_min, y_min, cell_size_x, cell_size_y, n_cols, n_rows,
+                time_edges + t_min_ms / 1000, time_centers_ms, time_ranges, cell_h,
+            )
+            return presence_outputs(
+                presence, grid, opts, options.get("_researchArea"), options.get("_exposureSamples")
+            )
+
         # ── Bin points ────────────────────────────────────────────────────────
         col_idx = np.clip(((x - x_min) / cell_size_x).astype(int), 0, n_cols - 1)
         row_idx = np.clip(((y - y_min) / cell_size_y).astype(int), 0, n_rows - 1)
@@ -334,13 +366,6 @@ class SpaceTimeCubeTool(BaseTool):
                 if np.isfinite(v):
                     env_sum[time_idx[i], row_idx[i], col_idx[i]] += v
                     env_cnt[time_idx[i], row_idx[i], col_idx[i]] += 1
-
-        # ── Z-axis height ─────────────────────────────────────────────────────
-        total_h = _optimal_z_height(
-            float(x_centers.min()), float(x_centers.max()),
-            float(y_centers.min()), float(y_centers.max()),
-        )
-        cell_h = total_h / max(n_slices, 1)
 
         # ── Build STC cube features (output 0) ───────────────────────────────
         half_x = cell_size_x / 2.0
@@ -483,7 +508,7 @@ class SpaceTimeCubeTool(BaseTool):
                         else (e0 if e0 is not None else e1)
                     )
                     row["env_exposure"] = seg_exposure
-                    row["color_rgba"] = _exposure_color_rgba(seg_exposure, e_lo, e_hi)
+                    row["color_rgba"] = exposure_color_rgba(seg_exposure, e_lo, e_hi)
                 traj_rows.append(row)
 
         if not traj_rows:

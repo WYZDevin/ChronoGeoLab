@@ -39,7 +39,7 @@ setup starts both services with a single command.
 | **3D Trajectory** | A person's path drawn as a 3D ribbon — space on the map, time rising along the vertical axis. |
 | **Space‑Time Prism** | Everywhere someone *could* have been between two known stops, given a travel‑speed and time budget — the classic time‑geography "prism". |
 | **Space‑Time KDE (STKDE)** | Activity hotspots in space *and* time, via space‑time kernel density estimation. |
-| **Space‑Time Cube** | Trajectory points aggregated into 3D space‑time bins to reveal patterns. |
+| **Space‑Time Cube** | Map GPS counts, person-time and distinct people in 3D, or [estimate dynamic environmental exposure](docs/tools/space-time-cube.md#measure-dynamic-exposure) along each person's path. |
 
 ## Getting Started
 

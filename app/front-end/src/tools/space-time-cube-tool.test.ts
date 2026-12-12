@@ -58,3 +58,14 @@ describe('SpaceTimeCubeTool', () => {
     await expect(tool.analyze()).rejects.toThrow('This tool requires backend execution');
   });
 });
+
+it('defaults to point counts and uses a strict 15-minute limit when estimating presence', () => {
+  const options = new SpaceTimeCubeTool().getOptionSchema();
+  const find = (key: string) => options.find(option => option.key === key);
+  expect(find('cubeMeasure')?.defaultValue).toBe('point_count');
+  expect(find('maxGapMinutes')?.defaultValue).toBe(15);
+  expect(find('gapHandling')?.defaultValue).toBe('strict');
+  expect(find('gapHandling')?.visibleWhen?.oneOf).toEqual(['person_minutes', 'unique_individuals', 'dynamic_exposure']);
+  expect(find('envDataset')?.visibleWhen?.oneOf).toEqual(['point_count', 'dynamic_exposure']);
+  expect(find('alignUserTime')?.visibleWhen?.oneOf).toEqual(['point_count']);
+});

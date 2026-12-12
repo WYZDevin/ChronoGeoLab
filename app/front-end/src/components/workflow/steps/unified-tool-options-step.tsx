@@ -15,6 +15,8 @@ import { autoDetectFields } from '../../../utils/field-auto-detection';
 import { toolRegistry } from '../../../utils/tool-registry';
 import { estimateAutoCellSizeMeters } from '@/data-processors/stkde';
 import { PresetControls } from '@/components/analysis-presets/preset-controls';
+import { QualityPreview } from '@/components/cube-quality';
+import { cubeMeasureHelp, isPresenceMeasure } from '@/tools/space-time-cube-tool';
 import {
     applyToolPreset, bindPresetFields, capturePreferences, captureToolPreset, defaultToolOptions, preferField,
     type AnalysisPreset, type PresetPreferences,
@@ -314,7 +316,7 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                             value={stringValue}
                             aria-invalid={!!numberErrors[option.key]}
                             aria-describedby={numberErrors[option.key] ? inputId + '-error' : undefined}
-                            required
+                            required={option.required !== false}
                             disabled={!!requiresHint}
                             onChange={(e) => {
                                 const { value, valueAsNumber, validationMessage } = e.currentTarget;
@@ -372,11 +374,14 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                 );
 
             case 'select': {
+                const hint = option.key === 'cubeMeasure'
+                    ? cubeMeasureHelp(value, !!options.envDataset) : option.note;
                 return (
                     <div key={option.key} className="p-3 pt-1">
                         {label}
                         <select
                             id={inputId}
+                            aria-describedby={hint ? inputId + '-hint' : undefined}
                             value={stringValue}
                             onChange={(e) => handleOptionChange(option.key, e.target.value)}
                             className="field w-full"
@@ -387,6 +392,7 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                                 </option>
                             ))}
                         </select>
+                        {hint && <p id={inputId + '-hint'} className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
                     </div>
                 );
             }
@@ -419,7 +425,8 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                 // fieldNames; for small files we fall back to extractFieldNames(data).
                 const srcKey = option.sourceDatasetOptionKey;
                 const source = srcKey ? dataSources.find(ds => ds.id === options[srcKey]) : selectedDataSource;
-                const dataFields = sourceFields(source).filter(name => !name.startsWith('_'));
+                const dataFields = sourceFields(source).filter(name => !name.startsWith('_') &&
+                    !(dynamic && option.key === 'envField' && ['hour', 'timestamp'].includes(name)));
                 const emptyMsg = srcKey ? 'Select an environment dataset first' : 'Select a data source first';
                 const preferred = preferences?.fields[option.key];
                 return (
@@ -444,7 +451,7 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                                 onChange={e => chooseField(option.key, e.target.value, source)}
                                 className="field w-full"
                             >
-                                <option value="">-- None --</option>
+                                <option value="">{dynamic && option.key === 'envField' ? 'Choose an indicator' : '-- None --'}</option>
                                 {dataFields.map(name => (
                                     <option key={name} value={name}>{name}</option>
                                 ))}
@@ -480,10 +487,21 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
     const prismAnalysisMode = selectedTool.id === 'space-time-prism'
         ? ((options.analysisMode as string | undefined) ?? 'pasta')
         : null;
+    const presence = selectedTool.id === 'space-time-cube' && isPresenceMeasure(options.cubeMeasure);
+    const dynamic = presence && options.cubeMeasure === 'dynamic_exposure';
+    const exposureError = dynamic && (!sources[String(options.envDataset)] || !options.envField ||
+        ['hour', 'timestamp'].includes(String(options.envField)))
+        ? 'Choose an environment dataset and indicator.' : '';
+    const presenceError = !presence ? '' :
+        !options.userIdField && !options.singlePerson ? 'Choose a person ID or confirm a single person.' :
+        Boolean(options.observationStart) !== Boolean(options.observationEnd) ? 'Provide both planned times or leave both blank.' :
+        options.observationStart && String(options.observationStart) >= String(options.observationEnd) ?
+            'Planned end must come after the start.' : '';
     // Schema-driven conditional visibility: hide options whose visibleWhen
     // condition doesn't match the current value (or default, before the
     // options state is initialized) of the option they depend on.
     const visibleWhenSatisfied = (option: (typeof rawToolOptions)[number]) => {
+        if (presence && option.key === 'singlePerson' && options.userIdField) return false;
         const cond = option.visibleWhen;
         if (!cond) return true;
         const dep = rawToolOptions.find(o => o.key === cond.key);
@@ -695,7 +713,22 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
             {groupOptions(toolOptions).map(({ group, items }) => (
                 <section key={group || '_ungrouped'} className="border-t px-1 pb-2">
                     <h3 className="px-3 pt-3 pb-1 font-semibold text-foreground">{group || 'Tool options'}</h3>
-                    {items.map(option => renderOptionInput(option))}
+                    {presence && group === 'Trajectory quality' ? <>
+                        {items.filter(option => option.key === 'singlePerson').map(renderOptionInput)}
+                        <details className="mx-3 mb-2" open={!!preferences?.fields.trackIdField}>
+                            <summary className="cursor-pointer py-2 text-xs font-medium text-primary-hover">
+                                {options.gapHandling === 'linear' ? 'Linear' : 'Strict'} · {String(options.maxGapMinutes)} min · Edit gap and time settings
+                            </summary>
+                            {items.filter(option => option.key !== 'singlePerson').map(renderOptionInput)}
+                        </details>
+                    </> : items.map(renderOptionInput)}
+                    {presence && group === 'Trajectory quality' && selectedDataSource && (
+                        <QualityPreview
+                            key={JSON.stringify([selectedDataSource.id, mapping.time, options.userIdField,
+                                options.cubeMeasure, ...items.map(item => options[item.key])])}
+                            source={selectedDataSource} time={mapping.time ?? ''} options={options}
+                            disabled={blocked || needsTime || invalidNumber || !!presenceError || needsPresetInputs} />
+                    )}
                 </section>
             ))}
         </div>
@@ -717,7 +750,9 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                         : needsPresetInputs ? 'Review the preset’s input selections.' : 'Correct the highlighted values.'}
                 </p>
             )}
-            <Button onClick={handleSubmit} disabled={blocked || !selectedDataSource || needsTime || invalidNumber || needsPresetInputs}>
+            {selectedDataSource && presenceError && <p className="text-xs text-warning">{presenceError}</p>}
+            {selectedDataSource && !presenceError && exposureError && <p className="text-xs text-warning">{exposureError}</p>}
+            <Button onClick={handleSubmit} disabled={blocked || !selectedDataSource || needsTime || invalidNumber || needsPresetInputs || !!presenceError || !!exposureError}>
                     {selectedTool.id === 'space-time-prism' && prismAnalysisMode === 'pasta'
                         ? 'Compute PASTA Surface'
                         : selectedTool.id === 'space-time-prism'

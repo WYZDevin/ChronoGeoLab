@@ -1,5 +1,7 @@
 import { FeatureCollection } from './data-interfaces';
 import { AttributeMapping } from './attribute-mapping';
+import type { CubeQuality } from './cube-quality';
+import type { DynamicExposure } from './cube-exposure';
 
 export type ExecutionMode = 'frontend' | 'backend';
 export type ExecutionPolicy = 'frontend_only' | 'backend_only' | 'hybrid';
@@ -27,6 +29,8 @@ export interface ToolRunMeta {
     bbox?: [number, number, number, number];
   };
   warnings?: string[];
+  trajectoryQuality?: CubeQuality;
+  dynamicExposure?: DynamicExposure;
 }
 
 /**

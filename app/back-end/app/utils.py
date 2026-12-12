@@ -120,6 +120,9 @@ def build_response(
     source_dataset_ids: list[str],
     start_time: float,
     warnings: list[str] | None = None,
+    trajectory_quality: dict[str, Any] | None = None,
+    exposure_plan: dict[str, Any] | None = None,
+    dynamic_exposure: dict[str, Any] | None = None,
 ) -> ExecuteResponse:
     """Build the standard AnalysisResult response."""
     execution_time = int((time.time() - start_time) * 1000)
@@ -148,5 +151,8 @@ def build_response(
                 bbox=bbox,
             ),
             warnings=warnings or [],
+            trajectoryQuality=trajectory_quality,
+            exposurePlan=exposure_plan,
+            dynamicExposure=dynamic_exposure,
         ),
     )

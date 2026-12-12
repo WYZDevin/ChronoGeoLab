@@ -4,7 +4,8 @@ import { AttributeMapping } from '@/interfaces/attribute-mapping';
 import { toolRegistry } from '@/utils/tool-registry';
 import { backendApiService } from './backend-api-service';
 import { normalizeBackendResponse } from './backend-normalizer';
-import { joinCubeExposure } from './cube-exposure-join';
+import type { ExposurePlan, ExposureSamples } from '@/interfaces/cube-exposure';
+import { joinCubeExposure, sampleCubeExposure } from './cube-exposure-join';
 import * as turf from '@turf/turf';
 
 export interface AnalysisRequest {
@@ -62,29 +63,41 @@ export class AnalysisEngine {
           backendOptions.timeWindow = Math.round(backendOptions.timeWindow * 3_600_000);
         }
 
-        // Keep the grid local. Only the enriched trajectory goes to the API.
-        if (request.toolId === 'space-time-cube' && (backendOptions.envDataset || backendOptions.envDatasetData)) {
-          backendData = await joinCubeExposure({
-            trajectory: request.data,
-            timeField: request.attributes?.time ?? 'date_logged',
+        const execute = (samples?: ExposureSamples) => backendApiService.executeTool(
+          request.toolId, backendData, backendOptions, request.attributes,
+          request.sourceDatasetIds, request.researchArea, request.signal,
+          ...(samples ? [samples] : []),
+        );
+        const cube = request.toolId === 'space-time-cube';
+        const dynamic = cube && backendOptions.cubeMeasure === 'dynamic_exposure';
+        let samples: ExposureSamples | undefined;
+        if (cube && (dynamic || backendOptions.envDataset || backendOptions.envDatasetData)) {
+          // Both joins keep the source grid local. The dynamic plan is generated
+          // from the exact same eligible intervals as the final allocation.
+          const source = {
             datasetId: backendOptions.envDataset,
             environment: backendOptions.envDatasetData,
             indicator: backendOptions.envField,
-          }, request.signal);
+          };
           delete backendOptions.envDatasetData;
           delete backendOptions.envDataset;
-          backendOptions.envField = 'env_exposure';
+          if (dynamic) {
+            if (!source.indicator || (!source.datasetId && !source.environment)) {
+              throw new Error('Choose an environment dataset and indicator for dynamic exposure.');
+            }
+            const initial = await execute();
+            const plan: ExposurePlan | undefined = initial?.runMeta?.exposurePlan;
+            if (!plan) throw new Error(initial?.error ?? 'The server did not return an exposure sampling plan.');
+            samples = await sampleCubeExposure({ ...source, plan }, request.signal);
+            request.signal?.throwIfAborted();
+          } else {
+            backendData = await joinCubeExposure({
+              ...source, trajectory: request.data, timeField: request.attributes?.time ?? 'date_logged',
+            }, request.signal);
+            backendOptions.envField = 'env_exposure';
+          }
         }
-
-        const raw = await backendApiService.executeTool(
-          request.toolId,
-          backendData,
-          backendOptions,
-          request.attributes as Record<string, any> | undefined,
-          request.sourceDatasetIds,
-          request.researchArea,
-          request.signal,
-        );
+        const raw = await execute(samples);
         if (!raw || !raw.success) {
           return {
             success: false,
@@ -99,7 +112,11 @@ export class AnalysisEngine {
           };
         }
         const result = normalizeBackendResponse(raw, request.toolId);
-        if (request.toolId === 'space-time-cube' && backendOptions.envField &&
+        if (dynamic) {
+          if (!result.runMeta?.dynamicExposure) throw new Error('Missing dynamic exposure summary.');
+          result.metadata.executionTime = Date.now() - startTime;
+        }
+        if (cube && !dynamic && backendOptions.envField &&
             !result.outputs[0]?.features.some(f => Number.isFinite(f.properties?.env_value))) {
           throw new Error('No exposure values in the result. Check the research area, indicator and UTC times.');
         }
