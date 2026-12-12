@@ -112,6 +112,25 @@ finite `maxAnalysisAreaKm2` override. Interactive requests that infer several
 anchor pairs from a trajectory skip each overlong window and report the count
 in `runMeta.warnings`.
 
+### Space-Time Cube
+
+`POST /api/v1/tools/space-time-cube/execute` accepts a trajectory with
+`attributes.time`. Times without an offset use UTC. Each numeric timestamp
+(including numeric strings) is interpreted as Unix seconds below `1e12` in
+absolute value and milliseconds otherwise.
+
+For exposure analysis, supply a numeric property on trajectory points and
+name it in `options.envField`. The web app performs the grid join locally and
+sends `env_exposure` as that field. A missing requested field or an exposure
+field with no finite readings returns HTTP 400. Partial coverage adds a
+warning in `runMeta.warnings`. Cells without readings have `env_value: null`.
+
+The first output contains occupied cells. Each cell includes a zero-based
+`time_slice_index`, the actual `time_slice_count` including empty intervals
+before research-area filtering, and the display interval in `time_range`.
+Subsequent outputs contain 3D path segments when available and a flat grid
+when `groundProjection` is enabled.
+
 ### Space-Time Prism models
 
 For `POST /api/v1/tools/space-time-prism/execute`, set `options.prismMode`

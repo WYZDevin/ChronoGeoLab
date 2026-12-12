@@ -47,7 +47,7 @@ button is hidden). Turn pin mode off to use the prism again.
 Classic, Network-based and Network + Hull have a player in **Prism Explorer**.
 Choose **Display → Single slice** to scrub or play the sampled times.
 
-When a result contains temporal data (3D Trajectory, STKDE, Original prisms), a player
+When a result contains temporal data (3D Trajectory, STKDE, Original prisms or a Space-Time Cube with multiple slices), a player
 appears at the lower right of the map. It shows the displayed time, range and time zone, or the aligned day and time for aligned trajectories.
 
 - **Play / Pause** — animate through time.
@@ -56,7 +56,15 @@ appears at the lower right of the map. It shows the displayed time, range and ti
 - **Mode** — choose *Cumulative* to reveal the path up to the displayed time or *Slice* to isolate the current interval.
 - **Loop** — repeat the animation.
 
-The Space-Time Cube is a static 3D view, so it has no time player.
+For a **Space-Time Cube**, each step selects one time slice. The player shows
+the slice's UTC range or indicates an empty slice. *Cumulative* includes earlier
+slices. *Slice* isolates one interval, including at the end of playback. The 3D
+path follows the same slice boundaries. The ground projection always summarizes
+the full period. **Reset** restores the entire stack.
+
+When you append cubes, the visible cube with the most slices sets the player
+steps. Each stack follows the same fraction of its own timeline. If the stacks
+cover different dates, the displayed range applies to the stack setting the steps.
 
 ### Trajectory time window
 

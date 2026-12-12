@@ -48,7 +48,7 @@ export function getTrajectoryTimeRange(dataset: MapDataset): TrajectoryTimeRange
   return range;
 }
 
-function interpolate(
+export function interpolate(
   source: TrajectorySegment['source'],
   target: TrajectorySegment['target'],
   fraction: number,

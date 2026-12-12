@@ -8,9 +8,9 @@ options that control it, see the [Space-Time Cube parameters](/tools/space-time-
 page. For the underlying theory, see [Core Concepts](/guide/concepts).
 
 ::: info Where this runs
-All analysis currently runs on the Flask backend
-(`POST /api/v1/tools/space-time-cube/execute`). The formulas below are taken from
-the backend implementation, which is authoritative.
+The browser matches environmental readings locally and sends the enriched
+trajectory to the Flask backend (`POST /api/v1/tools/space-time-cube/execute`)
+for grid aggregation. The environmental grid stays on the device.
 :::
 
 ## Pipeline at a glance
@@ -31,9 +31,10 @@ emit cubes + (exposure) coloured trajectory + (optional) 2D ground grid
 ## 1. Reading points and time
 
 Only Point geometries are used. Coordinates are read in WGS84 (EPSG:4326).
-Timestamps are parsed to epoch milliseconds using the same rules as the
-[3D Trajectory tool](/tools/trajectory-3d-algorithm#_1-reading-and-parsing-input);
-rows whose timestamp cannot be parsed are dropped. Times are then measured as
+Explicit offsets are converted to UTC. Unzoned timestamps use UTC. Numeric
+values and numeric strings with absolute value below `1e12` are Unix seconds,
+and larger values are Unix milliseconds. Rows with unparseable times are
+dropped. Times are then measured as
 **elapsed seconds** from the earliest timestamp (or per subject when start-time
 alignment is on).
 
@@ -96,8 +97,8 @@ Each **non-empty** cube becomes a 3D square `Polygon` at its `z_base`.
 ## 5. Count mode
 
 Without an environment dataset, each cube simply tallies how many trajectory
-points fall inside it. The count is stored on the cube and drives its color and
-extruded height.
+points fall inside it. The count determines color. Each cube has the height of
+one slice.
 
 ## 6. Exposure mode
 
@@ -109,17 +110,21 @@ valid (non-NaN) values per cube, and the cube's exposure is their ratio:
 env_value(cube) = env_sum(cube) / env_count(cube)      # None if no valid points
 ```
 
-The numeric indicator field is taken from the selected column; if left
-unspecified the implementation falls back to a default exposure field. A cube
-with no valid readings is left uncolored (rendered grey).
+The join uses the original time before trajectory alignment. Dated readings
+match the same UTC date and hour. Rows with only an `hour` match that hour
+every day when no dated readings match. Within each matching hour, a k-d tree
+finds the nearest reading by squared distance in longitude and latitude.
+Ties use the earliest input row. The selected indicator supplies the value,
+with automatic selection of the first numeric indicator if left unspecified.
+A cube with no valid readings is gray.
 
 ### Exposure trajectory
 
-In exposure mode the tool also draws the movement path, split per subject and
+The tool draws the movement path in both modes, split per subject and
 time-ordered, as 3D `LineString` segments. Each point's height comes from
 interpolating its time onto the slice stack, so the path threads through the
-cubes. Each segment is colored by the mean exposure of its two endpoints on a
-diverging **blue → red** ramp normalized to the dataset's exposure range.
+cubes. In exposure mode each segment uses the mean of available endpoint values
+on a diverging **blue → red** ramp normalized to the dataset's exposure range.
 
 ## 7. The 2D ground projection
 
@@ -139,8 +144,8 @@ different dates overlay on a shared *Day 1 … Day n* axis.
 
 ## 9. Output
 
-The tool returns two or three GeoJSON layers: the **cubes** (always), the
-**trajectory segments** (in exposure mode), and the **2D ground grid** (optional).
+The tool returns **cubes**, **trajectory segments** when at least one path has
+two points, and an optional **2D ground grid**.
 
 Cube features are 3D square `Polygon`s with these key properties:
 
@@ -150,12 +155,13 @@ Cube features are 3D square `Polygon`s with these key properties:
 | `env_value` | Mean exposure in the cube (exposure mode; `null` if none). |
 | `z` / `z_axis` | Base height of the slice, in meters. |
 | `_processed_height` | Height of one slice (used for extrusion). |
-| `time_slice_index` | Ordinal of the slice. |
+| `time_slice_index` | Zero-based ordinal of the slice. |
+| `time_slice_count` | Actual number of slices, including empty intervals. |
 | `time_value` | ISO 8601 slice-centre time. |
 | `time_range` | Human-readable span of the slice. |
 
-Trajectory segments are 3D `LineString`s carrying `time_value`, `env_exposure`
-(mean of the segment endpoints), and `color_rgba`. Ground-projection cells carry
+Trajectory segments are 3D `LineString`s carrying `time_value` and, in exposure
+mode, `env_exposure` and `color_rgba`. Ground-projection cells carry
 `count` / `env_value` with `z = z_axis = 0` and `ground_projection = true`. Time
 slicing warnings, if any, are attached so the UI can surface them.
 

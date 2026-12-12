@@ -9,6 +9,7 @@ import { Plus, Minus, Compass, Sun, Moon, Globe, Play, Pause, RotateCcw, Repeat,
 import type { AnimationMode } from '@/interfaces/map-types';
 import { formatAlignedTime } from '@/utils/axes-utils';
 import { getTrajectoryTimeRange } from '@/services/trajectory-time-window';
+import { activeCubeTimeline, cubeSlice } from '@/services/cube-playback';
 import { MapLegend } from './map-legend';
 import { IconButton } from './ui/icon-button';
 import { Button } from './ui/button';
@@ -37,14 +38,10 @@ export function MapControls({ width }: { width: number }) {
     dispatch(togglePinMode());
   };
 
-  // Show animation controls when ANY temporal data exists (trajectories, STKDE, prism).
-  // Space-Time Cube is a static 3D view, so its layers are excluded — no animation player.
-  const hasTemporalData = useAppSelector(s =>
-    s.map.layers.some(l =>
-      !l.datasetId.startsWith('space-time-cube') &&
-      ((l.type === 'line' && l.config?.segmentData) ||
-        l.config?.animateByTime === true)
-    ),
+  const cube = timeWindow ? undefined : activeCubeTimeline(layers);
+  const hasTemporalData = !!cube || layers.some(l =>
+    !l.cubeTimeline && !l.datasetId.startsWith('shared-axes') &&
+    ((l.type === 'line' && l.config?.segmentData) || l.config?.animateByTime === true),
   );
 
   // Derive min/max timestamps from all datasets
@@ -92,11 +89,11 @@ export function MapControls({ width }: { width: number }) {
     ? formatAlignedTime(ms - playbackRange.origin)
     : timeWindow ? new Date(ms).toISOString().replace('T', ' ').replace('Z', ' UTC') : formatTimestamp(ms);
 
-  const slices = timeWindow ? 0 : animation.sliceCount;
+  const slices = timeWindow ? 0 : cube?.count ?? animation.sliceCount;
   const sliderStep = slices > 0 ? 1 / slices : 0.002;
 
   // Current slice index (1-based)
-  const currentSlice = slices > 0
+  const currentSlice = cube ? cubeSlice(animation.currentProgress, slices) + 1 : slices > 0
     ? Math.min(slices, Math.max(1, Math.ceil(animation.currentProgress * slices)))
     : 0;
 
@@ -123,7 +120,7 @@ export function MapControls({ width }: { width: number }) {
       dispatch(setAnimationPlaying(false));
     } else {
       if (animation.currentProgress >= 1) {
-        dispatch(setAnimationProgress(0));
+        dispatch(setAnimationProgress(cube ? 1 / slices : 0));
       }
       dispatch(setAnimationPlaying(true));
     }
@@ -131,6 +128,7 @@ export function MapControls({ width }: { width: number }) {
 
   const resetAnim = () => {
     dispatch(setAnimationPlaying(false));
+    if (cube) dispatch(setAnimationMode('progressive'));
     dispatch(setAnimationProgress(1));
   };
 
@@ -144,7 +142,9 @@ export function MapControls({ width }: { width: number }) {
   };
 
   // Current time label derived from progress + time range
-  const currentTimeLabel = playbackRange
+  const currentTimeLabel = cube
+    ? (cube.ranges[currentSlice - 1] ? `${cube.ranges[currentSlice - 1]} UTC` : 'Empty slice')
+    : playbackRange
     ? formatPlaybackTime(playbackRange.min + animation.currentProgress * (playbackRange.max - playbackRange.min))
     : null;
 
@@ -215,7 +215,7 @@ export function MapControls({ width }: { width: number }) {
                 <span className="rounded-sm bg-accent px-1.5 py-0.5 font-medium text-primary-hover">{sliceMode ? 'Slice' : 'Cumulative'}</span>
               </div>
             </div>
-            {playbackRange && (
+            {playbackRange && !cube && (
               <div className="flex justify-between gap-3 text-xs text-muted-foreground">
                 <span>{formatPlaybackTime(playbackRange.min)}</span>
                 <span className="text-right">{formatPlaybackTime(playbackRange.max)}</span>
@@ -225,11 +225,12 @@ export function MapControls({ width }: { width: number }) {
               <IconButton onClick={togglePlay} title={animation.isPlaying ? 'Pause' : 'Play'} variant="default" className="size-8">
                 {animation.isPlaying ? <Pause /> : <Play />}
               </IconButton>
-              <input type="range" min={0} max={1} step={sliderStep} value={animation.currentProgress}
+              <input type="range" min={cube ? 1 : 0} max={cube ? slices : 1}
+                step={cube ? 1 : sliderStep} value={cube ? currentSlice : animation.currentProgress}
                 aria-label="Playback time" aria-valuetext={currentTimeLabel ?? sliceLabel ?? undefined}
                 onChange={e => {
                   dispatch(setAnimationPlaying(false));
-                  dispatch(setAnimationProgress(e.target.valueAsNumber));
+                  dispatch(setAnimationProgress(cube ? e.target.valueAsNumber / slices : e.target.valueAsNumber));
                 }}
                 className="mx-1 h-8 min-w-0 flex-1 cursor-pointer"
                 title={sliceLabel ?? `Progress: ${Math.round(animation.currentProgress * 100)}%`} />

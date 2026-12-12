@@ -243,6 +243,10 @@ function normalizeSpaceTimeCube(fc: any, _outputIndex: number): FeatureCollectio
   if (first?.properties?.ground_projection) return _normalizeStcGround(fc);
 
   const dataId = 'space-time-cube-0';
+  // Older responses only have indices. New responses retain the full
+  // timeline even when a research area removes the last occupied slice.
+  const sliceCount = fc.features[0]?.properties?.time_slice_count ??
+    fc.features.reduce((n: number, f: GeoJSONFeature) => Math.max(n, (f.properties?.time_slice_index ?? 0) + 1), 1);
 
   // Detect whether env data is present so we can choose the right color field
   const hasEnv = fc.features.some(
@@ -274,6 +278,7 @@ function normalizeSpaceTimeCube(fc: any, _outputIndex: number): FeatureCollectio
       }
     }
 
+    props.time_slice_count = sliceCount;
     props._dataset_type = dataId;
 
     if (!props._geojson && f.geometry) {

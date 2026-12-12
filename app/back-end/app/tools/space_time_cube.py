@@ -4,7 +4,7 @@ Space-Time Cube (STC) tool.
 Aggregates trajectory point data into a 3D grid of raster cells (x, y, time).
 
 Without environment data:
-  Returns one FeatureCollection of Z-stacked polygons carrying `count` and `time_value`.
+  Returns Z-stacked count polygons and the 3D path when segments exist.
 
 With environment data (envField present on input features):
   The frontend pre-joins the env dataset to the trajectory, attaching an `env_exposure`
@@ -19,15 +19,16 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime
+from itertools import pairwise
+from typing import Any
 
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from shapely.geometry import LineString, Point, Polygon
-
-from typing import Any
+from shapely.geometry import LineString, Polygon
 
 from app.models import AttributeMapping, SpaceTimeCubeOptions
+
 from ..constants import PROCESSED_HEIGHT_FIELD
 from .base import BaseTool
 from .time_slicing import parse_anchor_seconds, slice_edges
@@ -66,19 +67,20 @@ def _parse_time_series(col: pd.Series) -> pd.Series:
     Real-world trajectory exports mix string formats within one file (e.g.
     "11/4/2022 0:07" alongside "2022-09-16 00:09:07"); bare ``pd.to_datetime``
     infers the format from the first row and then raises on the rest. Passing
-    ``format="mixed"`` infers per-element. Numeric columns are treated as Unix
-    seconds (|v| < 1e12) or milliseconds; unparseable values become ``NaT``.
+    ``format="mixed"`` infers per-element. Numeric values (including strings)
+    use Unix seconds (|v| < 1e12) or milliseconds, just like the exposure join.
+    Convert offsets to UTC before removing the time zone.
     """
-    if pd.api.types.is_numeric_dtype(col):
-        nonnull = col.dropna()
-        sample = float(nonnull.iloc[0]) if len(nonnull) else 0.0
-        unit = "s" if abs(sample) < 1e12 else "ms"
-        times = pd.to_datetime(col, unit=unit, errors="coerce")
-    else:
-        times = pd.to_datetime(col, format="mixed", errors="coerce")
-    if hasattr(times.dt, "tz") and times.dt.tz is not None:
-        times = times.dt.tz_localize(None)
-    return times
+    if pd.api.types.is_datetime64_any_dtype(col):
+        return pd.to_datetime(col, utc=True).dt.tz_convert(None)
+    numeric = pd.to_numeric(col, errors="coerce")
+    millis = numeric.where(numeric.abs() >= 1e12, numeric * 1000)
+    times = pd.to_datetime(millis, unit="ms", utc=True, errors="coerce")
+    text = numeric.isna() & col.notna()
+    if text.any():
+        parsed = pd.to_datetime(col[text], format="mixed", utc=True, errors="coerce")
+        times = times.combine_first(parsed)
+    return times.dt.tz_convert(None)
 
 
 # Diverging blue→red ramp; matches the frontend EXPOSURE_COLOR_RANGE so the
@@ -304,15 +306,32 @@ class SpaceTimeCubeTool(BaseTool):
         # ── Environment field aggregation ─────────────────────────────────────
         env_field = opts.envField or "env_exposure"
         has_env = env_field in pts.columns
+        if opts.envField and not has_env:
+            raise ValueError(
+                f"Environmental indicator '{env_field}' was not found on trajectory points."
+            )
 
         env_sum = np.zeros((n_slices, n_rows, n_cols), dtype=np.float64)
         env_cnt = np.zeros((n_slices, n_rows, n_cols), dtype=np.int64)
 
         if has_env:
-            env_vals = pd.to_numeric(pts[env_field], errors="coerce").values
+            env_vals = pd.to_numeric(pts[env_field], errors="coerce").to_numpy(
+                dtype=np.float64, na_value=np.nan,
+            )
+            matched = int(np.isfinite(env_vals).sum())
+            if not matched:
+                raise ValueError(
+                    f"No valid exposure values for '{env_field}'. "
+                    "Check the indicator and UTC times."
+                )
+            if matched < n:
+                slice_warnings.append(
+                    f"Environmental exposure matched {matched} of {n} trajectory points. "
+                    "Unmatched points are excluded from exposure averages."
+                )
             for i in range(n):
                 v = env_vals[i]
-                if not np.isnan(v):
+                if np.isfinite(v):
                     env_sum[time_idx[i], row_idx[i], col_idx[i]] += v
                     env_cnt[time_idx[i], row_idx[i], col_idx[i]] += 1
 
@@ -357,6 +376,7 @@ class SpaceTimeCubeTool(BaseTool):
                         "z": z_base,
                         Z_AXIS_FIELD: z_base,
                         "time_slice_index": t_i,
+                        "time_slice_count": n_slices,
                         "time_value": time_iso,
                         "time_range": time_ranges[t_i],
                         PROCESSED_HEIGHT_FIELD: cell_h,
@@ -430,10 +450,9 @@ class SpaceTimeCubeTool(BaseTool):
         # When env data is present, colour each segment by mean exposure over the
         # global exposure range so the line reads on the same scale as the cubes.
         if has_env:
-            ev = pd.to_numeric(pts[env_field], errors="coerce").values
-            valid_ev = ev[~np.isnan(ev)]
-            e_lo = float(valid_ev.min()) if valid_ev.size else 0.0
-            e_hi = float(valid_ev.max()) if valid_ev.size else 1.0
+            valid_ev = env_vals[np.isfinite(env_vals)]
+            e_lo = float(valid_ev.min())
+            e_hi = float(valid_ev.max())
 
         if has_user:
             groups: dict[str, list[int]] = {}
@@ -446,19 +465,23 @@ class SpaceTimeCubeTool(BaseTool):
         traj_rows: list[dict] = []
         for idxs in index_groups:
             idxs = sorted(idxs, key=lambda k: t_plot_ms[k])
-            for a, b in zip(idxs[:-1], idxs[1:]):
+            for a, b in pairwise(idxs):
                 row: dict = {
                     "geometry": LineString([
                         (float(x[a]), float(y[a]), float(z_pt[a])),
                         (float(x[b]), float(y[b]), float(z_pt[b])),
                     ]),
-                    "time_value": datetime.fromtimestamp(int(t_plot_ms[a]) / 1000.0, tz=UTC).isoformat(),
+                    "time_value": datetime.fromtimestamp(
+                        int(t_plot_ms[a]) / 1000.0, tz=UTC,
+                    ).isoformat(),
                 }
                 if has_env:
-                    e0 = float(ev[a]) if not np.isnan(ev[a]) else None
-                    e1 = float(ev[b]) if not np.isnan(ev[b]) else None
-                    seg_exposure = round((e0 + e1) / 2.0, 1) if (e0 is not None and e1 is not None) \
-                                   else (e0 if e0 is not None else e1)
+                    e0 = float(env_vals[a]) if np.isfinite(env_vals[a]) else None
+                    e1 = float(env_vals[b]) if np.isfinite(env_vals[b]) else None
+                    seg_exposure = (
+                        round((e0 + e1) / 2.0, 1) if e0 is not None and e1 is not None
+                        else (e0 if e0 is not None else e1)
+                    )
                     row["env_exposure"] = seg_exposure
                     row["color_rgba"] = _exposure_color_rgba(seg_exposure, e_lo, e_hi)
                 traj_rows.append(row)

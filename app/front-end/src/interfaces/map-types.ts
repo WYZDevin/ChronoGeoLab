@@ -7,7 +7,14 @@ export interface MapViewState {
   transitionDuration?: number;
 }
 
+export interface CubeTimeline {
+  count: number;
+  height: number;
+  ranges: Record<number, string>;
+}
+
 export interface DeckLayerDescriptor {
+  cubeTimeline?: CubeTimeline;
   id: string;
   type: 'prism' | 'geojson' | 'scatterplot' | 'path' | 'text' | 'column' | 'line';
   datasetId: string;

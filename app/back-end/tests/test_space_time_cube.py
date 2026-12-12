@@ -350,3 +350,59 @@ def test_space_time_cube_larger_dataset(client):
     data = resp.get_json()
     assert data["success"] is True
     assert len(data["outputs"]) == 2
+
+
+def _exposure_request(client, times, values, **options):
+    features = [
+        {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [-79.38, 43.65]},
+            "properties": {"when": stamp, "noise": value},
+        }
+        for stamp, value in zip(times, values, strict=True)
+    ]
+    return client.post(
+        "/api/v1/tools/space-time-cube/execute",
+        json={
+            "data": {"type": "FeatureCollection", "features": features},
+            "attributes": {"time": "when"},
+            "options": {"envField": "noise", **options},
+        },
+    )
+
+
+def test_cube_uses_utc_and_parses_mixed_epoch_units_per_point(client):
+    response = _exposure_request(
+        client,
+        [1735725600, "1735729200000", "2025-01-01T07:00:00-05:00", "2025-01-01 13:00:00"],
+        [0, 10, None, 90],
+        timeSlices=4,
+    )
+    assert response.status_code == 200
+    result = response.get_json()
+    cubes = [f["properties"] for f in result["outputs"][0]["features"]]
+    assert [p["time_slice_index"] for p in cubes] == [0, 1, 2, 3]
+    assert {p["time_slice_count"] for p in cubes} == {4}
+    assert [p["env_value"] for p in cubes] == [0, 10, None, 90]
+    assert cubes[0]["time_range"] == "2025-01-01 10:00 – 2025-01-01 10:45"
+    assert cubes[-1]["time_range"].endswith("2025-01-01 13:00")
+    assert "matched 3 of 4" in result["runMeta"]["warnings"][0]
+    assert len(result["runMeta"]["summary"]["bbox"]) == 4
+
+
+@pytest.mark.parametrize("field", ["missing", "noise"])
+def test_cube_rejects_unavailable_or_empty_exposure(client, field):
+    response = _exposure_request(client, [0, "3600"], [None, "bad"], envField=field)
+    assert response.status_code == 400
+    assert response.get_json()["success"] is False
+    assert field in response.get_json()["error"]
+
+
+def test_cube_reports_actual_slice_count_with_sparse_data(client):
+    result = _exposure_request(
+        client, [0, "10800"], [0, "20"], timeSliceMethod="fixed_duration", sliceDurationHours=1,
+    ).get_json()
+    cubes = [f["properties"] for f in result["outputs"][0]["features"]]
+    assert [c["time_slice_index"] for c in cubes] == [0, 2]
+    assert {c["time_slice_count"] for c in cubes} == {3}
+    assert [c["env_value"] for c in cubes] == [0, 20]

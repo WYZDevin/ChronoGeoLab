@@ -28,8 +28,22 @@ along the path — see the
 | **Show 2D Ground Projection** | off | Add a flat grid on the map plane aggregating the cube stack over time: total point count per cell, or mean exposure in exposure mode. |
 | **Trajectory ID Column** | — | Field that identifies separate subjects or trips. Keeps tracks separate — important in exposure mode, where the trajectory line is built per subject. |
 | **Align Start Times** | off | Re-base each trajectory to elapsed time from its own first point. Requires a **Trajectory ID Column**. |
-| **Environment Dataset** | — | Optional gridded environmental data: a point grid with an `hour` or timestamp field and at least one numeric indicator. Switches the cube from count mode to exposure mode. |
+| **Environment Dataset** | — | Optional point grid with a `timestamp` or `hour` field and at least one numeric indicator. Switches the cube from count mode to exposure mode. |
 | **Environmental Indicator** | None | The numeric field in the environment dataset used as the exposure value (e.g. `noise_db`, PM2.5). **None** auto-picks the first numeric non-time field. |
+
+## Matching environmental readings
+
+Use `timestamp` for measurements taken on specific dates. A trajectory point at
+10:35 UTC on January 2 uses readings from 10:00–10:59 UTC on January 2.
+Use `hour` (0–23) alone for a daily profile that repeats across dates.
+When a reading has both fields, its timestamp takes precedence.
+Times without an offset use UTC. Unix seconds and milliseconds are supported.
+
+The closest grid point in the matching hour supplies the value. If only some
+trajectory points match, the results show their number. Missing readings stay
+out of averages and cells without readings appear gray. If no readings match,
+check the dates, time zones and indicator, or clear **Environment Dataset**
+to run a count analysis.
 
 ## Notes
 
@@ -40,6 +54,8 @@ along the path — see the
   local detail but make the stack sparse, slow, and memory-heavy.
 - Match the **Slice Duration** to the question: hourly slices for within-day
   exposure, daily slices for longer routines.
+- Use the [time player](/guide/map-controls#time-player) to inspect a single
+  slice or reveal the stack and trajectory one interval at a time.
 - When multiple indicators exist in the environment dataset, set the
   **Environmental Indicator** explicitly — auto-pick may choose the wrong
   field, and the map will still render with colors representing the wrong

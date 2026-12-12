@@ -8,6 +8,7 @@ import { addPin, removePin, type Pin } from '@/stores/pin-slice';
 import { selectResearchAreaGeoJSON } from '@/stores/research-area-slice';
 import { createDeckLayers, createPrismAnchorStems } from '@/services/layer-factory';
 import { ScatterplotLayer, LineLayer, GeoJsonLayer } from '@deck.gl/layers';
+import { activeCubeTimeline, cubeSlice } from '@/services/cube-playback';
 import { WebMercatorViewport } from '@deck.gl/core';
 import type { FeatureCollection, TrajectoryTimeProperties } from '@/interfaces/data-interfaces';
 import type { MapViewState, PrismAnchorPair, PrismAnchorSlot, SelectedAnchor } from '@/interfaces/map-types';
@@ -127,6 +128,8 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
   const loopRef = useRef(animation.loop);
   loopRef.current = animation.loop;
 
+  const cubeCount = trajectoryTimeWindow ? undefined : activeCubeTimeline(layerDescriptors)?.count;
+
   // Animation loop — steps through discrete time slices when sliceCount > 0
   useEffect(() => {
     if (!animation.isPlaying) {
@@ -135,7 +138,7 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
     }
 
     const speed = animation.speed;
-    const slices = trajectoryTimeWindow ? 0 : animation.sliceCount;
+    const slices = trajectoryTimeWindow ? 0 : cubeCount ?? animation.sliceCount;
     accumRef.current = 0;
 
     const tick = (now: number) => {
@@ -152,11 +155,13 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
 
         if (accumRef.current >= secsPerSlice) {
           accumRef.current -= secsPerSlice;
-          const stepSize = 1 / slices;
-          const next = progressRef.current + stepSize;
-          if (next >= 1) {
+          const next = cubeCount
+            ? (cubeSlice(progressRef.current, slices) + 2) / slices
+            : progressRef.current + 1 / slices;
+          // Leave the last cube slice visible for a full step when looping.
+          if (next >= 1 && !(cubeCount && loopRef.current && next === 1)) {
             if (loopRef.current) {
-              dispatch(setAnimationProgress(0));
+              dispatch(setAnimationProgress(cubeCount ? 1 / slices : 0));
             } else {
               dispatch(setAnimationProgress(1));
               dispatch(setAnimationPlaying(false));
@@ -189,7 +194,7 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
     lastTickRef.current = 0;
     animFrameRef.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animFrameRef.current);
-  }, [animation.isPlaying, animation.speed, animation.sliceCount, trajectoryTimeWindow, dispatch]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [animation.isPlaying, animation.speed, animation.sliceCount, cubeCount, trajectoryTimeWindow, dispatch]);
 
   // Prism explorer state (must be before layers memo that references these)
   const prismMode = useAppSelector(s => s.prismExplorer.mode);

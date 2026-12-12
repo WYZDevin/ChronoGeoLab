@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { addDatasets, addLayers, setLayers, clearAll, removeDataset, removeLayers, setViewState, setSliceCount } from '@/stores/map-slice';
-import type { DeckLayerDescriptor, MapDataset, MapViewState, TrajectorySegment } from '@/interfaces/map-types';
+import type { CubeTimeline, DeckLayerDescriptor, MapDataset, MapViewState, TrajectorySegment } from '@/interfaces/map-types';
 import { AnalysisResult } from '@/services/analysis-engine';
 import { createVisualizationService } from '@/services/visualization-service';
 import { extractAxesContext, createSharedAxes } from '@/utils/axes-utils';
@@ -81,9 +81,17 @@ export function prepareVisualization(
     const newDatasets: MapDataset[] = [];
     const newLayers: DeckLayerDescriptor[] = [];
     const isTrajectory = result.toolId === 'time-geography';
-    const datasetSuffix = appendMode && (isTrajectory || runId) ? `-${runId ?? ToolUtils.generateId('run')}` : '';
+    const isCube = result.toolId === 'space-time-cube';
+    const datasetSuffix = appendMode && (isTrajectory || isCube || runId) ? `-${runId ?? ToolUtils.generateId('run')}` : '';
     const axesSuffix = runId ? `-${runId}` : '';
     const trajectoryGroupId = `time-geography-trajectory${datasetSuffix}`;
+
+    const firstCube = isCube ? result.outputs[0]?.features[0]?.properties : null;
+    const cubeTimeline: CubeTimeline | undefined = firstCube ? {
+      count: firstCube.time_slice_count,
+      height: firstCube[PROCESSED_HEIGHT_FIELD],
+      ranges: {},
+    } : undefined;
 
     // Process each output FeatureCollection
     result.outputs.forEach((output, index) => {
@@ -122,6 +130,14 @@ export function prepareVisualization(
       // fall back to generic layer config for legacy tools
       const descriptor = buildDescriptorForDataset(dsType, layerConfig, datasetId, datasetLabel, cleanedOutput);
       if (isTrajectory) descriptor.trajectoryGroupId = trajectoryGroupId;
+      if (cubeTimeline && (index === 0 || dsType === 'stc-trajectory')) {
+        descriptor.cubeTimeline = cubeTimeline;
+        if (index === 0) {
+          for (const { properties } of cleanedOutput.features) {
+            if (properties?.time_range) cubeTimeline.ranges[properties.time_slice_index] = properties.time_range;
+          }
+        }
+      }
       newLayers.push(descriptor);
     });
 
@@ -218,7 +234,7 @@ export function prepareVisualization(
 
     // Auto-compute time slice count from trajectory timestamps or grid time slices
     const ONE_HOUR_MS = 3_600_000;
-    let autoSliceCount = 0;
+    let autoSliceCount = cubeTimeline?.count ?? 0;
     for (const output of result.outputs) {
       const dsType = output.features[0]?.properties?._dataset_type as string || '';
 
@@ -239,8 +255,8 @@ export function prepareVisualization(
         break;
       }
 
-      // STKDE / STC: derive from time_slice_index
-      if (dsType.startsWith('stkde-density-') || dsType.startsWith('space-time-cube')) {
+      // STKDE: derive from time_slice_index
+      if (dsType.startsWith('stkde-density-')) {
         let maxIdx = 0;
         for (const f of output.features) {
           const idx = f.properties?.time_slice_index as number | undefined;

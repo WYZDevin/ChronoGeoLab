@@ -3,6 +3,7 @@ import type { Mark, PrismDrawing, PrismPart } from '@/interfaces/prism';
 import { SolidPolygonLayer, GeoJsonLayer, ScatterplotLayer, PathLayer, TextLayer, LineLayer, ColumnLayer, PolygonLayer } from '@deck.gl/layers';
 import { DataFilterExtension } from '@deck.gl/extensions';
 import type { DeckLayerDescriptor, MapDataset, AnimationMode, PrismAnchorPair, TrajectorySegment, TrajectoryTimeWindow } from '@/interfaces/map-types';
+import { clipCubePath, cubeSlice } from './cube-playback';
 import { hexToRgb } from './color-schemes';
 import { PROCESSED_HEIGHT_FIELD, PROCESSED_TIME_FIELD } from '@/utils/constants';
 import { clipStay, clipTrajectorySegment, getTrajectoryTimeRange } from './trajectory-time-window';
@@ -61,7 +62,7 @@ export function createDeckLayers(
     const layer = buildLayer(
       descriptor,
       datasets[descriptor.datasetId],
-      timeWindow && !window ? { ...anim, progress: 1 } : anim,
+      timeWindow && !window ? { ...anim, progress: 1, mode: 'progressive' } : anim,
       window,
       window ? datasets[window.groupId] : undefined,
     );
@@ -156,7 +157,16 @@ function buildGeoJsonLayer(desc: DeckLayerDescriptor, dataset: MapDataset, anim:
     ? liftPolygonFeaturesToZ(dataset.data, cfg.zBaseField as string)
     : dataset.data;
 
-  if (animateByTime && anim.progress < 1) {
+  if (desc.cubeTimeline && (anim.mode === 'window' || anim.progress < 1)) {
+    const slice = cubeSlice(anim.progress, desc.cubeTimeline.count);
+    featureCollection = {
+      ...featureCollection,
+      features: featureCollection.features.filter(f => {
+        const index = f.properties?.time_slice_index;
+        return anim.mode === 'window' ? index === slice : index <= slice;
+      }),
+    };
+  } else if (animateByTime && anim.progress < 1) {
     featureCollection = {
       ...featureCollection,
       features: featureCollection.features.filter(
@@ -385,7 +395,9 @@ function buildLineLayer(
       const bounds = playbackBounds(window, anim);
       segmentData = segmentData.flatMap(segment => clipTrajectorySegment(segment, bounds) ?? []);
     }
-  } else if (anim.progress < 1) {
+  } else if (desc.cubeTimeline) {
+    segmentData = clipCubePath(segmentData, desc.cubeTimeline, anim.progress, anim.mode);
+  } else if (anim.progress < 1 && !desc.datasetId.startsWith('shared-axes')) {
     segmentData = segmentData.filter(
       (s: any) => passesTimeFilter(s.properties?.[PROCESSED_TIME_FIELD] ?? 0, anim),
     );
@@ -866,7 +878,9 @@ function buildColorAccessor(
   // Build a continuous low-to-high gradient across every palette stop.
   return (d: any): RGBAColor => {
     const val = d.properties?.[colorField];
-    if (val == null || typeof val !== 'number') return baseColor;
+    if (val == null || typeof val !== 'number') {
+      return colorField === 'env_value' ? [156, 163, 175, 255] : baseColor;
+    }
 
     const domain = cfg.colorDomain as [number, number] | undefined;
     if (!domain) return rgbPalette[0];
