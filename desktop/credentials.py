@@ -8,18 +8,33 @@ from tempfile import mkstemp
 from flask import Flask, jsonify, request
 
 
+def valid_desktop_session(session: str) -> bool:
+    origin = request.headers.get("Origin")
+    supplied = request.headers.get("X-Desktop-Session", "")
+    return (
+        request.remote_addr == "127.0.0.1"
+        and (origin is None or origin == request.host_url.rstrip("/"))
+        and compare_digest(supplied.encode(), session.encode())
+    )
+
+
+def write_desktop_file(path: Path, text: str, encoding: str = "utf-8") -> None:
+    fd, name = mkstemp(dir=path.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding=encoding) as file:
+            file.write(text)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def register_openrouter_storage(app: Flask, path: Path, session: str) -> None:
     from app.assistant.provider import OPENROUTER_KEY
 
     @app.route("/api/v1/desktop/openrouter-key", methods=["GET", "PUT"])
     def openrouter_key():
-        origin = request.headers.get("Origin")
-        supplied = request.headers.get("X-Desktop-Session", "")
-        if (
-            request.remote_addr != "127.0.0.1"
-            or (origin is not None and origin != request.host_url.rstrip("/"))
-            or not compare_digest(supplied.encode(), session.encode())
-        ):
+        if not valid_desktop_session(session):
             return "", 403
 
         if request.method == "GET":
@@ -42,13 +57,5 @@ def register_openrouter_storage(app: Flask, path: Path, session: str) -> None:
         if not key:
             path.unlink(missing_ok=True)
         else:
-            # Replace the file atomically so an interrupted edit leaves a complete key.
-            fd, name = mkstemp(dir=path.parent)
-            temporary = Path(name)
-            try:
-                with os.fdopen(fd, "w", encoding="ascii") as file:
-                    file.write(key)
-                os.replace(temporary, path)
-            finally:
-                temporary.unlink(missing_ok=True)
+            write_desktop_file(path, key, encoding="ascii")
         return "", 204

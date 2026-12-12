@@ -5,6 +5,7 @@ import store from './stores/store.tsx'
 import { ColorProvider } from './contexts/color-context.tsx'
 import { loadProject, saveProject } from './services/persistence-service'
 import { loadProjectData } from './stores/data-slice'
+import { loadAnalysisPresets } from './stores/analysis-presets-slice'
 import './index.css'
 
 if (import.meta.env.DEV) {
@@ -24,6 +25,7 @@ const renderApp = () => {
 
 // Hydrate saved data from IndexedDB before the first render (fast for typical
 // projects; avoids a flash of empty state). Render regardless of the outcome.
+void store.dispatch(loadAnalysisPresets());
 loadProject()
   .then((savedData) => {
     if (savedData) {

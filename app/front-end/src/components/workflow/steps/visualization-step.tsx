@@ -13,6 +13,8 @@ import { selectActiveResearchArea } from '../../../stores/research-area-slice';
 import { clearSelectedAnchor, setViewState } from '../../../stores/map-slice';
 import { BackendProgress } from '../../custom-components/backend-progress';
 import { PrismAnchorRow } from '../../prism-anchor-row';
+import { SavePresetButtons } from '@/components/analysis-presets/preset-controls';
+import { capturePreferences, captureToolPreset } from '@/services/analysis-presets';
 
 const VisualizationStep = () => {
     const dispatch = useAppDispatch();
@@ -285,6 +287,13 @@ const VisualizationStep = () => {
                             </Button>}
                             <Button size="sm" variant="outline" disabled={!analysisResult.outputs.some(o => o.features.length)}
                                 onClick={handleExportGeoJSON}><Download /> Export GeoJSON</Button>
+                            {selectedTool && <SavePresetButtons toolId={selectedTool.id} getSettings={() => {
+                                const schema = selectedTool.getOptionSchema();
+                                const preferences = capturePreferences(
+                                    schema, toolOptions, fieldMapping?.time ?? '', source, dataSourcesById,
+                                );
+                                return captureToolPreset(schema, toolOptions, preferences);
+                            }} />}
                         </div>
                     </section>
                 )}

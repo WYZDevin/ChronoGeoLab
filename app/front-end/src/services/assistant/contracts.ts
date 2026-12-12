@@ -3,9 +3,11 @@ import type { DataSource } from '@/stores/data-slice';
 import { extractFieldNames } from '@/utils/data-utils';
 import { toolRegistry } from '@/utils/tool-registry';
 import { ToolUtils } from '@/tools/tool-utils';
+import { PRISM_TOOL_ID } from '@/interfaces/prism';
+import { prismSettingsSchema } from '../prism-settings';
 
 export const TRAJECTORY = 'time-geography';
-export const PRISM = 'space-time-prism';
+export const PRISM = PRISM_TOOL_ID;
 export const ASSISTANT_TOOLS = [TRAJECTORY, 'stkde', 'space-time-cube', PRISM] as const;
 const toolIdSchema = z.enum(ASSISTANT_TOOLS);
 export type AssistantToolId = z.infer<typeof toolIdSchema>;
@@ -53,14 +55,7 @@ const gridAction = baseAction.extend({
 const prismAction = z.object({
   name: z.literal('run_tool'),
   toolId: z.literal(PRISM),
-  options: z.object({
-    speedMode: z.enum(['walking', 'cycling', 'transit', 'driving', 'custom']),
-    customSpeed: z.number().finite().min(1).max(120),
-    timeSlices: z.number().int().min(2).max(30),
-    minActivityMinutes: z.number().finite().min(0).max(120),
-    speedAdjustment: z.enum(['off', 'auto', 'manual']),
-    speedFactor: z.number().finite().min(0.25).max(1.5),
-  }).strict(),
+  options: prismSettingsSchema.strict(),
 }).strict();
 export const actionSchema = z.discriminatedUnion('toolId', [trajectoryAction, gridAction, prismAction]);
 export type Action = z.infer<typeof actionSchema>;

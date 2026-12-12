@@ -80,3 +80,30 @@ def test_openrouter_key_survives_a_desktop_restart(tmp_path):
     assert second_client.put(route, base_url=second_url, headers=second_headers, json={"key": ""}).status_code == 204
     assert not key_path.exists()
     assert second_client.get(route, base_url=second_url, headers=second_headers).json == {"key": ""}
+
+
+def test_analysis_presets_survive_restart_and_update_one_record(tmp_path):
+    (tmp_path / "index.html").write_text("<html>desktop</html>")
+    directory = tmp_path / "presets"
+    route = "/api/v1/desktop/analysis-presets"
+    first_url = "http://127.0.0.1:54102"
+    first = desktop.create_desktop_app(tmp_path, preset_directory=directory, session="first").test_client()
+    headers = {"X-Desktop-Session": "first", "Origin": first_url}
+    original = {"id": "5de51c4a-dd19-4cae-8aaf-5a579f364054", "name": "Original", "version": 1}
+    other = {"id": "580a2b37-3bcd-401d-b87b-632889cd6e32", "name": "Other", "version": 1}
+    assert first.get(route, base_url=first_url).status_code == 403
+    assert first.get(route, base_url=first_url, headers=headers).json == []
+    for preset in (original, other):
+        assert first.put(f"{route}/{preset['id']}", base_url=first_url, headers=headers, json=preset).status_code == 204
+
+    second_url = "http://127.0.0.1:54103"
+    second = desktop.create_desktop_app(tmp_path, preset_directory=directory, session="second").test_client()
+    second_headers = {"X-Desktop-Session": "second", "Origin": second_url}
+    url = f"{route}/{original['id']}"
+    renamed = {**original, "name": "Updated"}
+    assert second.put(url, base_url=second_url, headers=headers, json=renamed).status_code == 403
+    assert second.put(url, base_url=second_url, headers=second_headers, json=other).status_code == 422
+    assert second.put(url, base_url=second_url, headers=second_headers, json=renamed).status_code == 204
+    response = second.get(route, base_url=second_url, headers=second_headers)
+    assert response.headers["Cache-Control"] == "no-store"
+    assert {item["id"]: item["name"] for item in response.json} == {original["id"]: "Updated", other["id"]: "Other"}

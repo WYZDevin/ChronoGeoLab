@@ -39,6 +39,7 @@ interface PrismExplorerState {
   anchorA: SelectedAnchor | null;
   anchorB: SelectedAnchor | null;
   params: PrismParams;
+  presetId: string | null;
   view: PrismView;
   /** Dataset/layer IDs owned by the explorer — removed on recompute or close */
   ownedDatasetIds: string[];
@@ -54,6 +55,7 @@ const initialState: PrismExplorerState = {
   anchorA: null,
   anchorB: null,
   view: DEFAULT_PRISM_VIEW,
+  presetId: null,
   params: {
     prismMode: 'classic',
     speedMode: 'walking',
@@ -85,9 +87,10 @@ const prismExplorerSlice = createSlice({
       state.anchorB = null;
     },
 
-    startPlannedPrism(state, action: PayloadAction<{ params: Partial<PrismParams>; anchors: PrismAnchorPair }>) {
-      const { params, anchors: [a, b] } = action.payload;
+    startPlannedPrism(state, action: PayloadAction<{ params: Partial<PrismParams>; anchors: PrismAnchorPair; presetId?: string }>) {
+      const { params, anchors: [a, b], presetId } = action.payload;
       state.params = { ...initialState.params, ...params, prismMode: 'network-hull' };
+      state.presetId = presetId ?? null;
       state.anchorA = a;
       state.anchorB = b;
       state.mode = a ? (b ? 'ready' : 'selectingB') : 'selectingA';
@@ -125,6 +128,11 @@ const prismExplorerSlice = createSlice({
       Object.assign(state.params, action.payload);
     },
 
+    setPrismPreset(state, action: PayloadAction<{ id: string; params: Partial<PrismParams> }>) {
+      state.presetId = action.payload.id;
+      Object.assign(state.params, action.payload.params);
+    },
+
     updatePrismView(state, action: PayloadAction<Partial<PrismView>>) {
       Object.assign(state.view, action.payload);
     },
@@ -158,6 +166,7 @@ export const {
   clearExplorerAnchor,
   pickNewAnchors,
   updateParams,
+  setPrismPreset,
   updatePrismView,
   setComputing,
   setReady,

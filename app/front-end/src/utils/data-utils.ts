@@ -1,4 +1,5 @@
 import { FeatureCollection } from '../interfaces/data-interfaces';
+import type { DataSource } from '@/stores/data-slice';
 
 /**
  * Safely extract field names from GeoJSON FeatureCollection
@@ -40,6 +41,11 @@ export const extractFieldNames = (geoJsonData: FeatureCollection): string[] => {
     return Array.from(fieldSet).sort();
 };
 
+export function sourceFields(source: DataSource | null | undefined): string[] {
+    if (!source) return [];
+    return source.fieldNames?.length ? source.fieldNames : extractFieldNames(source.data);
+}
+
 /**
  * Create a visualization-compatible dataset from GeoJSON
  * This safely prepares the data for visualization
@@ -73,4 +79,4 @@ export const validateGeoJSON = (data: any): data is FeatureCollection => {
         Array.isArray(data.features) &&
         data.features.length > 0
     );
-}; 
+};

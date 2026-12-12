@@ -29,7 +29,7 @@ def frontend_directory():
     return Path(__file__).resolve().parents[1] / "app/front-end/dist"
 
 
-def create_desktop_app(frontend, *, credential_path=None, session=None):
+def create_desktop_app(frontend, *, credential_path=None, preset_directory=None, session=None):
     frontend = Path(frontend).resolve()
     if not (frontend / "index.html").is_file():
         raise FileNotFoundError("Frontend build missing. Run the desktop build script first.")
@@ -40,6 +40,10 @@ def create_desktop_app(frontend, *, credential_path=None, session=None):
         from credentials import register_openrouter_storage
 
         register_openrouter_storage(app, credential_path, session)
+    if preset_directory is not None and session is not None:
+        from presets import register_preset_storage
+
+        register_preset_storage(app, preset_directory, session)
 
     @app.get("/")
     def index():
@@ -76,7 +80,8 @@ def main():
         # The launch token is passed in a URL fragment, which stays in the WebView.
         session = secrets.token_urlsafe(32)
         app = create_desktop_app(
-            frontend_directory(), credential_path=directory / "openrouter.key", session=session,
+            frontend_directory(), credential_path=directory / "openrouter.key",
+            preset_directory=directory / "analysis-presets", session=session,
         )
         # Bind port 0 directly: the OS chooses a free port without a reservation race.
         server = create_server(app, host="127.0.0.1", port=0, threads=4)

@@ -24,6 +24,14 @@ When a tool requires an unavailable server, its row shows the reason. Choose **C
 2. Set the tool options. Units appear with their labels, and the information buttons describe individual settings. For grid-based tools, a cell size of **0** requests automatic sizing.
 3. Choose **Run Analysis**. A running server request shows elapsed time. **Cancel request** returns to configuration. Work already accepted by the server may finish there.
 
+## Save and reuse a preset
+
+Choose **Save as preset** in Configure, in Results, or in Prism Explorer with **Network + Hull** selected. Give the settings a name, then choose it under **Presets** in the same tool whenever you want to reuse them. Review the filled-in form and choose **Run Analysis** or **Start Building** when ready.
+
+Open **My Presets** from the tool list to edit any saved preset in its analysis form. **Update preset** saves the edited settings and name. **Save as new preset** creates a separate preset. Saved presets are available in the same browser after a reload and in the desktop app across launches.
+
+Presets can remember preferred columns, such as a datetime or user ID column. Compatible columns are selected automatically. When a preferred column needs review, choose its counterpart or skip that optional input. Select the analysis dataset and any environment dataset for the current run. Prism presets carry travel and time-slice settings, while the anchors, research boundary, and road source come from the current analysis.
+
 ## Inspect the result
 
 The Results step shows feature counts, processing time, output datasets and any warnings. The first result appears on the map automatically. When layers already exist, choose **Append to existing map** to keep them or **Overwrite previous map** to replace them.

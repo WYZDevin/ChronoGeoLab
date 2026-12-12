@@ -15,6 +15,7 @@ import {
   setComputing,
   setReady,
   setOwnedIds,
+  setPrismPreset,
   closeExplorer,
 } from '@/stores/prism-explorer-slice';
 import type { PrismParams } from '@/stores/prism-explorer-slice';
@@ -41,9 +42,11 @@ import { useResolvedCapabilities } from '@/services/execution-resolver';
 import { BackendProgress } from './custom-components/backend-progress';
 import { PrismAnchorRow } from './prism-anchor-row';
 import { PrismModelParams, PrismModelPicker, PrismResultControls, type RoadFile } from './prism-model-controls';
-import { isNetworkModel } from '@/interfaces/prism';
+import { isNetworkModel, PRISM_TOOL_ID } from '@/interfaces/prism';
 import { prismFrame } from '@/services/prism-geometry';
 import { makePrismResult, prismCamera, prismMapGroup } from '@/services/prism-result';
+import { PresetControls } from './analysis-presets/preset-controls';
+import { capturePrismPreset, prismPresetParams, type AnalysisPreset } from '@/services/analysis-presets';
 
 const SPEED_PRESETS: Record<string, string> = {
   walking: 'Walking (5 km/h)',
@@ -61,7 +64,7 @@ const prismBuildKey = (a: SelectedAnchor, b: SelectedAnchor, params: PrismParams
 export function PrismExplorerPanel({ onSettings }: { onSettings: () => void }) {
   const { canRunBackend } = useResolvedCapabilities('space-time-prism');
   const dispatch = useAppDispatch();
-  const { mode, anchorA, anchorB, params, ownedDatasetIds, ownedLayerIds } = useAppSelector(
+  const { mode, anchorA, anchorB, params, ownedDatasetIds, ownedLayerIds, presetId } = useAppSelector(
     s => s.prismExplorer,
   );
   const mapDatasets = useAppSelector(s => s.map.datasets);
@@ -69,6 +72,9 @@ export function PrismExplorerPanel({ onSettings }: { onSettings: () => void }) {
   const computeIdRef = useRef(0);
   const result = useAppSelector(selectPrismResult);
   const [editing, setEditing] = useState(false);
+  const [presetError, setPresetError] = useState('');
+  const [parameterRevision, setParameterRevision] = useState(0);
+  const parametersForm = useRef<HTMLFormElement>(null);
   const [roads, setRoads] = useState<RoadFile | null>(null);
   const builtArea = useRef(activeResearchArea);
   const originalSettings = useRef<PrismParams>({ ...DEFAULT_PRISM_PARAMS, minActivityMinutes: 5 });
@@ -368,6 +374,18 @@ export function PrismExplorerPanel({ onSettings }: { onSettings: () => void }) {
     dispatch(closeExplorer());
   };
 
+  function applyPreset(preset: AnalysisPreset) {
+    try {
+      dispatch(setPrismPreset({ id: preset.id, params: prismPresetParams(preset) }));
+      setEditing(true);
+      setComputeError(null);
+      setPresetError('');
+      setParameterRevision(revision => revision + 1);
+    } catch {
+      setPresetError('This prism preset uses settings the current tool cannot read.');
+    }
+  }
+
   if (mode === 'idle') return null;
 
   // -----------------------------------------------------------------------
@@ -393,6 +411,19 @@ export function PrismExplorerPanel({ onSettings }: { onSettings: () => void }) {
           const saved = prismMode === 'road-network-stp' ? originalSettings.current : newSettings.current;
           dispatch(updateParams({ ...saved, prismMode }));
         }} />
+        {params.prismMode === 'network-hull' && (
+          <>
+            <PresetControls toolId={PRISM_TOOL_ID} selectedId={presetId} disabled={mode === 'computing'} onApply={applyPreset}
+              onSaved={saved => dispatch(setPrismPreset({ id: saved.id, params }))}
+              getSettings={() => {
+                if (parametersForm.current && !parametersForm.current.reportValidity()) {
+                  throw new Error('Correct the highlighted values before saving the preset.');
+                }
+                return capturePrismPreset(params);
+              }} />
+            {presetError && <p role="alert" className="text-xs text-destructive">{presetError}</p>}
+          </>
+        )}
         <hr />
         {/* Anchor status */}
         <div className="space-y-2">
@@ -469,8 +500,8 @@ export function PrismExplorerPanel({ onSettings }: { onSettings: () => void }) {
             {editing ? 'Hide parameters' : 'Edit parameters'}
           </button>
         )}
-        {hasAnchors && showParameters && (
-          <form id="prism-parameters" className="space-y-3" onSubmit={event => {
+        {(hasAnchors || params.prismMode === 'network-hull') && showParameters && (
+          <form id="prism-parameters" ref={parametersForm} className="space-y-3" onSubmit={event => {
             event.preventDefault();
             void computePrism();
           }}>
@@ -480,7 +511,7 @@ export function PrismExplorerPanel({ onSettings }: { onSettings: () => void }) {
 
             {analytical ? (
               <fieldset disabled={mode === 'computing'}>
-                <PrismModelParams key={params.prismMode} params={params} budget={budget} roads={roads}
+                <PrismModelParams key={params.prismMode + parameterRevision} params={params} budget={budget} roads={roads}
                   onRoads={file => { resetPrismResult(); setRoads(file); }} />
               </fieldset>
             ) : params.prismMode === 'pasta' ? (

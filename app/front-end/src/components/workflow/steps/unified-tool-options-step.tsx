@@ -1,8 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { RootState } from '../../../stores/store';
-import { setToolOptions, setSelectedDataSource, setFieldMapping, setExecutionMode, proceedToVisualization } from '../../../stores/workflow-slice';
-import { selectAllDataSources, DataSource } from '../../../stores/data-slice';
+import { setToolOptions, setSelectedDataSource, setFieldMapping, setExecutionMode, proceedToVisualization, setWorkflowPreset } from '../../../stores/workflow-slice';
+import type { DataSource } from '../../../stores/data-slice';
 import { useResolvedCapabilities } from '@/services/execution-resolver';
 import { Button } from '../../ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '../../ui/dialog';
@@ -10,10 +10,15 @@ import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '../../
 import { DatasetSelector } from '../../dataset-selector';
 import type { ToolOptionSchema } from '../../../interfaces/simple-tool';
 import type { AttributeMapping } from '../../../interfaces/attribute-mapping';
-import { extractFieldNames } from '../../../utils/data-utils';
+import { sourceFields } from '../../../utils/data-utils';
 import { autoDetectFields } from '../../../utils/field-auto-detection';
 import { toolRegistry } from '../../../utils/tool-registry';
 import { estimateAutoCellSizeMeters } from '@/data-processors/stkde';
+import { PresetControls } from '@/components/analysis-presets/preset-controls';
+import {
+    applyToolPreset, bindPresetFields, capturePreferences, captureToolPreset, defaultToolOptions, preferField,
+    type AnalysisPreset, type PresetPreferences,
+} from '@/services/analysis-presets';
 import {
     Settings,
     ArrowRight,
@@ -96,7 +101,7 @@ const groupOptions = <T extends { group?: string }>(options: T[]) => {
 };
 
 function detectTimeMapping(source: DataSource): AttributeMapping {
-    const detected = autoDetectFields(extractFieldNames(source.data));
+    const detected = autoDetectFields(sourceFields(source));
     return { time: detected?.time || '', value: '', category: '', id: '' };
 }
 
@@ -105,9 +110,11 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
     onSettings: () => void;
 }) => {
     const dispatch = useDispatch();
-    const { selectedToolId, selectedDataSourceId, toolOptions: savedOptions, fieldMapping } = useSelector((state: RootState) => state.workflow);
+    const { selectedToolId, selectedDataSourceId, toolOptions: savedOptions, fieldMapping, preset } = useSelector((state: RootState) => state.workflow);
     const selectedTool = selectedToolId ? toolRegistry.getTool(selectedToolId) : null;
-    const dataSources = useSelector(selectAllDataSources);
+    const rawToolOptions = selectedTool?.getOptionSchema() ?? [];
+    const sources = useSelector((state: RootState) => state.data.dataSources);
+    const dataSources = Object.values(sources);
     const selectedDataSource = useSelector((state: RootState) =>
         selectedDataSourceId ? state.data.dataSources[selectedDataSourceId] : null
     );
@@ -130,18 +137,20 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
     }, [selectedToolId, selectedDataSource]);
 
     // Reopening Configure from Results should restore the submitted parameters.
-    const [options, setOptions] = useState<Record<string, unknown>>(() => ({
-        ...Object.fromEntries((selectedTool?.getOptionSchema() ?? []).map(opt => [opt.key, opt.defaultValue ?? null])),
-        ...savedOptions,
-    }));
+    const [options, setOptions] = useState<Record<string, unknown>>(() => {
+        if (preset && !selectedDataSourceId) return applyToolPreset(rawToolOptions, preset.settings, {}, null, sources).options;
+        return { ...defaultToolOptions(rawToolOptions), ...savedOptions };
+    });
+    const [appliedPreset, setAppliedPreset] = useState(preset);
+    const [preferences, setPreferences] = useState<PresetPreferences | null>(preset?.settings.preferences ?? null);
     const mapping = fieldMapping ?? { time: '', value: '', category: '', id: '' };
     const [numberErrors, setNumberErrors] = useState<Record<string, string>>({});
 
     useEffect(() => {
-        if (selectedDataSource && !fieldMapping) {
+        if (selectedDataSource && !fieldMapping && !preferences?.time) {
             dispatch(setFieldMapping(detectTimeMapping(selectedDataSource)));
         }
-    }, [selectedDataSource, fieldMapping, dispatch]);
+    }, [selectedDataSource, fieldMapping, preferences?.time, dispatch]);
 
     const handleOptionChange = (key: string, value: unknown) => {
         setOptions(prev => ({
@@ -156,17 +165,74 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
             [fieldType]: value
         };
         dispatch(setFieldMapping(newMapping));
+        if (fieldType === 'time') {
+            setPreferences(current => current && { ...current, time: preferField(value, selectedDataSource) });
+        }
+    };
+
+    const chooseField = (key: string, value: string, source?: DataSource | null) => {
+        handleOptionChange(key, value);
+        setPreferences(current => {
+            if (!current) return current;
+            const fields = { ...current.fields };
+            const field = preferField(value, source);
+            if (field) fields[key] = field;
+            else delete fields[key];
+            const datasetKey = rawToolOptions.find(option => option.key === key)?.sourceDatasetOptionKey;
+            const datasets = field && datasetKey && !current.datasets.includes(datasetKey)
+                ? [...current.datasets, datasetKey] : current.datasets;
+            return { ...current, fields, datasets };
+        });
+    };
+
+    const chooseAuxiliaryDataset = (key: string, id: string) => {
+        const next = { ...options, [key]: id };
+        const dependentFields = rawToolOptions.filter(option => option.sourceDatasetOptionKey === key);
+        const resolved = preferences && bindPresetFields(dependentFields, preferences, next, selectedDataSource, sources);
+        for (const option of dependentFields) next[option.key] = resolved?.fields[option.key] ?? '';
+        setOptions(next);
+        setPreferences(current => {
+            if (!current) return current;
+            const datasets = current.datasets.filter(option => option !== key);
+            const fields = { ...current.fields };
+            if (id) datasets.push(key);
+            else for (const option of dependentFields) delete fields[option.key];
+            return { ...current, datasets, fields };
+        });
     };
 
     const handleSelectDataSource = (ds: DataSource) => {
         if (ds.id !== selectedDataSourceId) {
-            dispatch(setFieldMapping(detectTimeMapping(ds)));
+            const detected = detectTimeMapping(ds);
+            if (preferences) {
+                const fields = rawToolOptions.filter(option => !option.sourceDatasetOptionKey);
+                const resolved = bindPresetFields(fields, preferences, options, ds, sources);
+                setOptions(current => ({ ...current, ...resolved.fields }));
+                if (preferences.time) detected.time = resolved.time;
+            }
+            dispatch(setFieldMapping(detected));
         }
         dispatch(setSelectedDataSource({
             dataSourceId: ds.id,
             data: ds.data
         }));
         setDataSourceDialogOpen(false);
+    };
+
+    const applyPreset = (selected: AnalysisPreset) => {
+        const resolved = applyToolPreset(rawToolOptions, selected.settings, options, selectedDataSource, sources);
+        setOptions(resolved.options);
+        setNumberErrors({});
+        setAppliedPreset(selected);
+        setPreferences(selected.settings.preferences);
+        const time = selected.settings.preferences.time ? resolved.time : selectedDataSource && detectTimeMapping(selectedDataSource).time;
+        dispatch(setFieldMapping({ time: time || '' }));
+    };
+
+    const presetSettings = () => {
+        if (invalidNumber) throw new Error('Correct the highlighted values before saving the preset.');
+        const preferred = preferences ?? capturePreferences(rawToolOptions, options, mapping.time ?? '', selectedDataSource, sources);
+        return captureToolPreset(rawToolOptions, options, preferred);
     };
 
     const handleSubmit = () => {
@@ -194,6 +260,7 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
         dispatch(setExecutionMode(effectiveExecutionMode));
 
         dispatch(setToolOptions(options));
+        dispatch(setWorkflowPreset(appliedPreset ? { ...appliedPreset, settings: presetSettings() } : null));
         dispatch(proceedToVisualization());
     };
 
@@ -325,21 +392,23 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
             }
 
             case 'dataset': {
+                const needsDataset = preferences?.datasets.includes(option.key) && !sources[stringValue];
                 return (
                     <div key={option.key} className="p-3 pt-1">
                         {label}
                         <DatasetSelector
                             id={inputId}
                             value={typeof value === 'string' ? value : ''}
-                            onChange={(datasetId) => {
-                                handleOptionChange(option.key, datasetId);
-                                // Do NOT copy ds.data into options — large files would
-                                // make React state and Redux slow. The analysis engine
-                                // resolves data from large-file-cache at run time.
-                            }}
+                            onChange={datasetId => chooseAuxiliaryDataset(option.key, datasetId)}
                             placeholder={`Select ${option.label.toLowerCase()}...`}
                             required={option.required}
                         />
+                        {needsDataset && <div className="flex flex-wrap items-center gap-2 text-xs text-warning">
+                            Choose a dataset for this preset.
+                            <Button type="button" size="sm" variant="link" onClick={() => chooseAuxiliaryDataset(option.key, '')}>
+                                Skip {option.label.toLowerCase()}
+                            </Button>
+                        </div>}
                     </div>
                 );
             }
@@ -349,24 +418,10 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                 // dataset by ID. For large files the dataset stub has pre-extracted
                 // fieldNames; for small files we fall back to extractFieldNames(data).
                 const srcKey = option.sourceDatasetOptionKey;
-                let dataFields: string[];
-                if (srcKey) {
-                    const srcId = options[srcKey] as string | undefined;
-                    const srcDs = srcId ? dataSources.find(d => d.id === srcId) : undefined;
-                    let allFields: string[];
-                    if (srcDs?.fieldNames?.length) {
-                        allFields = srcDs.fieldNames;
-                    } else {
-                        allFields = srcDs?.data ? extractFieldNames(srcDs.data) : [];
-                    }
-                    dataFields = allFields.filter((n: string) => !n.startsWith('_'));
-                } else {
-                    const allFields = selectedDataSource
-                        ? extractFieldNames(selectedDataSource.data)
-                        : [];
-                    dataFields = allFields.filter(n => !n.startsWith('_'));
-                }
+                const source = srcKey ? dataSources.find(ds => ds.id === options[srcKey]) : selectedDataSource;
+                const dataFields = sourceFields(source).filter(name => !name.startsWith('_'));
                 const emptyMsg = srcKey ? 'Select an environment dataset first' : 'Select a data source first';
+                const preferred = preferences?.fields[option.key];
                 return (
                     <div key={option.key} className="p-3 pt-1">
                         {label}
@@ -375,14 +430,18 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                         ) : option.note && (
                             <p className="text-xs text-muted-foreground mb-2 -mt-1">{option.note}</p>
                         )}
-                        {dataFields.length === 0 ? (
+                        {!source && preferences ? (
+                            <input id={inputId} className="field w-full" type="text" value={preferred?.name ?? ''}
+                                placeholder="Optional preferred column" disabled={!!requiresHint}
+                                onChange={e => chooseField(option.key, e.currentTarget.value)} />
+                        ) : dataFields.length === 0 ? (
                             <p className="text-xs text-muted-foreground">{emptyMsg}</p>
                         ) : (
                             <select
                                 id={inputId}
                                 value={stringValue}
                                 disabled={!!requiresHint}
-                                onChange={(e) => handleOptionChange(option.key, e.target.value)}
+                                onChange={e => chooseField(option.key, e.target.value, source)}
                                 className="field w-full"
                             >
                                 <option value="">-- None --</option>
@@ -390,6 +449,14 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                                     <option key={name} value={name}>{name}</option>
                                 ))}
                             </select>
+                        )}
+                        {source && preferred && !dataFields.includes(stringValue) && !requiresHint && (
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-warning">
+                                Choose a column for the saved preference “{preferred.name}”.
+                                <Button type="button" size="sm" variant="link" onClick={() => chooseField(option.key, '', source)}>
+                                    Skip {option.label.toLowerCase()}
+                                </Button>
+                            </div>
                         )}
                     </div>
                 );
@@ -410,7 +477,6 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
         );
     }
 
-    const rawToolOptions = selectedTool.getOptionSchema();
     const prismAnalysisMode = selectedTool.id === 'space-time-prism'
         ? ((options.analysisMode as string | undefined) ?? 'pasta')
         : null;
@@ -452,10 +518,25 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
     const blocked = caps.isDisabled || (effectiveExecutionMode === 'backend' && !caps.canRunBackend);
     const invalidNumber = toolOptions.some(option => !requiresUnmet(option) && numberErrors[option.key]);
     const needsTime = selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && !mapping.time;
+    const needsPresetInputs = !!preferences && toolOptions.some(option => {
+        if (requiresUnmet(option)) return false;
+        const value = options[option.key];
+        if (option.type === 'dataset') return preferences.datasets.includes(option.key) && !sources[String(value)];
+        if (option.type !== 'field' || !preferences.fields[option.key]) return false;
+        const source = option.sourceDatasetOptionKey ? sources[String(options[option.sourceDatasetOptionKey])] : selectedDataSource;
+        return !sourceFields(source).includes(String(value));
+    });
 
     return (
         <TooltipProvider delayDuration={200}>
         <div className="panel-body">
+            <div className="border-b p-4">
+                <PresetControls toolId={selectedTool.id} selectedId={appliedPreset?.id} onApply={applyPreset} getSettings={presetSettings}
+                    onSaved={saved => {
+                        setAppliedPreset(saved);
+                        setPreferences(saved.settings.preferences);
+                    }} />
+            </div>
             <section className="space-y-3 p-4">
             <h3 className="font-semibold text-foreground">Input data</h3>
             <Dialog open={dataSourceDialogOpen} onOpenChange={setDataSourceDialogOpen}>
@@ -556,8 +637,14 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
             </Dialog>
 
             {/* Datetime Column Selector — shown when the tool uses time attributes */}
+            {!selectedDataSource && preferences && selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && (
+                <label className="block text-label font-medium">Preferred datetime column
+                    <input type="text" value={preferences.time?.name ?? ''} className="field mt-1 w-full"
+                        onChange={e => handleFieldMappingChange('time', e.currentTarget.value)} />
+                </label>
+            )}
             {selectedDataSource && selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && (() => {
-                const fieldNames = extractFieldNames(selectedDataSource.data);
+                const fieldNames = sourceFields(selectedDataSource);
                 return (
                     <div className="space-y-1.5">
                         <label htmlFor="datetime-column" className="flex items-center gap-2 text-label font-medium">
@@ -580,6 +667,9 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                                 Using &ldquo;{mapping.time}&rdquo; as the time reference
                             </p>
                         )}
+                        {!mapping.time && preferences?.time && <p className="text-xs text-warning">
+                            Choose a datetime column for the saved preference “{preferences.time.name}”.
+                        </p>}
                     </div>
                 );
             })()}
@@ -621,12 +711,13 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                         <><Monitor className="size-4" /> Runs in browser</>}
                 </div>
             )}
-            {!blocked && (!selectedDataSource || needsTime || invalidNumber) && (
+            {!blocked && (!selectedDataSource || needsTime || invalidNumber || needsPresetInputs) && (
                 <p className="text-xs text-muted-foreground">
-                    {!selectedDataSource ? 'Choose input data to continue.' : needsTime ? 'Choose a datetime column.' : 'Correct the highlighted values.'}
+                    {!selectedDataSource ? 'Choose input data to continue.' : needsTime ? 'Choose a datetime column.'
+                        : needsPresetInputs ? 'Review the preset’s input selections.' : 'Correct the highlighted values.'}
                 </p>
             )}
-            <Button onClick={handleSubmit} disabled={blocked || !selectedDataSource || needsTime || invalidNumber}>
+            <Button onClick={handleSubmit} disabled={blocked || !selectedDataSource || needsTime || invalidNumber || needsPresetInputs}>
                     {selectedTool.id === 'space-time-prism' && prismAnalysisMode === 'pasta'
                         ? 'Compute PASTA Surface'
                         : selectedTool.id === 'space-time-prism'

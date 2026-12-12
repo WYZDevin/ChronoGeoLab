@@ -8,6 +8,7 @@ import { resolveToolCapabilities } from '@/services/execution-resolver';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { ToolIcon } from './tool-icon';
+import { PresetLibrary } from '../analysis-presets/preset-library';
 
 const summaries: Record<string, string> = {
   'time-geography': 'Trace movement over time and identify stays along each path.',
@@ -71,13 +72,16 @@ export default function ToolSelector({ onUpload, onSettings, checking }: {
               value={search} onChange={e => setSearch(e.target.value)} />
             {search && <IconButton title="Clear search" className="absolute top-0 right-0" onClick={() => setSearch('')}><X /></IconButton>}
           </div>
-          <div role="group" aria-label="Tool categories" className="flex flex-wrap gap-1">
-            {categories.map(id => (
-              <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}
-                className="min-h-8 rounded-md px-3 text-label font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-accent aria-pressed:text-primary-hover aria-pressed:ring-1 aria-pressed:ring-primary/35 aria-pressed:ring-inset">
-                {id === 'all' ? 'All tools' : id[0].toUpperCase() + id.slice(1)}
-              </button>
-            ))}
+          <div className="flex flex-wrap justify-between gap-2">
+            <div role="group" aria-label="Tool categories" className="flex flex-wrap gap-1">
+              {categories.map(id => (
+                <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}
+                  className="min-h-8 rounded-md px-3 text-label font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-accent aria-pressed:text-primary-hover aria-pressed:ring-1 aria-pressed:ring-primary/35 aria-pressed:ring-inset">
+                  {id === 'all' ? 'All tools' : id[0].toUpperCase() + id.slice(1)}
+                </button>
+              ))}
+            </div>
+            <PresetLibrary />
           </div>
         </div>
         {needsServer && !checking && (

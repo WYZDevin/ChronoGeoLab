@@ -17,6 +17,7 @@ const DATA_SOURCES_KEY = `${STORAGE_KEY_PREFIX}:data-sources`;
 // Large-file payloads are stored one-per-key (not inside DATA_SOURCES_KEY) so
 // the project blob stays small and immer never walks them.
 const LARGE_FILE_PREFIX = `${STORAGE_KEY_PREFIX}:large-file:`;
+const PRESET_PREFIX = `${STORAGE_KEY_PREFIX}:analysis-preset:`;
 const SELECTED_IDS_KEY = `${STORAGE_KEY_PREFIX}:selected-ids`;
 const VERSION_KEY = `${STORAGE_KEY_PREFIX}:version`;
 const CURRENT_VERSION = '1.0.0';
@@ -321,3 +322,17 @@ export const importProject = (file: File): Promise<ProjectData> => {
     reader.readAsText(file);
   });
 };
+
+export async function loadPresetRecords(): Promise<unknown[]> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const range = IDBKeyRange.bound(PRESET_PREFIX, PRESET_PREFIX + '\uffff');
+    const request = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll(range);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function savePresetRecord(id: string, preset: unknown): Promise<void> {
+  await idbSetMany([[PRESET_PREFIX + id, preset]]);
+}

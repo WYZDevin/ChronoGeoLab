@@ -9,6 +9,7 @@ import mapReducer from './map-slice';
 import researchAreaReducer from './research-area-slice';
 import prismExplorerReducer from './prism-explorer-slice';
 import pinReducer from './pin-slice';
+import analysisPresetsReducer from './analysis-presets-slice';
 import { persistenceMiddleware } from './persistence-middleware';
 
 const store = configureStore({
@@ -22,6 +23,7 @@ const store = configureStore({
     workflow: workflowReducer,
     data: dataReducer,
     settings: settingsReducer,
+    analysisPresets: analysisPresetsReducer,
   },
   middleware: (getDefaultMiddleware) =>
     getDefaultMiddleware({

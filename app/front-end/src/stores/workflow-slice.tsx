@@ -2,6 +2,7 @@ import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { FeatureCollection } from '../interfaces/data-interfaces';
 import { AttributeMapping } from '../interfaces/attribute-mapping';
 import { ExecutionMode } from '../interfaces/simple-tool';
+import type { AnalysisPreset } from '@/services/analysis-presets';
 
 interface WorkflowHistoryEntry {
     id: string;
@@ -23,6 +24,7 @@ interface ToolWorkflowState {
     fieldMapping: AttributeMapping | null;
     toolOptions: Record<string, any>;
     executionMode: ExecutionMode | null;
+    preset: AnalysisPreset | null;
     runNumber: number;
     history: WorkflowHistoryEntry[];
 }
@@ -35,6 +37,7 @@ const initialState: ToolWorkflowState = {
     fieldMapping: null,
     toolOptions: {},
     executionMode: null,
+    preset: null,
     runNumber: 0,
     history: []
 };
@@ -47,6 +50,20 @@ const workflowSlice = createSlice({
             state.selectedToolId = action.payload;
             state.currentStep = 'options';
             state.executionMode = null;
+            state.preset = null;
+        },
+        editWorkflowPreset: (state, action: PayloadAction<AnalysisPreset>) => {
+            state.selectedToolId = action.payload.toolId;
+            state.currentStep = 'options';
+            state.selectedDataSourceId = null;
+            state.selectedData = null;
+            state.fieldMapping = null;
+            state.toolOptions = {};
+            state.executionMode = null;
+            state.preset = action.payload;
+        },
+        setWorkflowPreset: (state, action: PayloadAction<AnalysisPreset | null>) => {
+            state.preset = action.payload;
         },
         setCurrentStep: (state, action: PayloadAction<ToolWorkflowState['currentStep']>) => {
             state.currentStep = action.payload;
@@ -78,6 +95,7 @@ const workflowSlice = createSlice({
             state.fieldMapping = null;
             state.toolOptions = {};
             state.executionMode = null;
+            state.preset = null;
         },
         goBackStep: (state) => {
             switch (state.currentStep) {
@@ -89,6 +107,7 @@ const workflowSlice = createSlice({
                     state.fieldMapping = null;
                     state.toolOptions = {};
                     state.executionMode = null;
+                    state.preset = null;
                     break;
                 case 'visualization':
                     state.currentStep = 'options';
@@ -120,6 +139,7 @@ const workflowSlice = createSlice({
             state.selectedDataSourceId = entry.dataSourceId;
             state.fieldMapping = entry.fieldMapping;
             state.toolOptions = { ...entry.toolOptions };
+            state.preset = null;
             state.currentStep = 'options';
         },
         clearHistory: (state) => {
@@ -130,6 +150,8 @@ const workflowSlice = createSlice({
 
 export const {
     selectTool,
+    editWorkflowPreset,
+    setWorkflowPreset,
     setCurrentStep,
     setSelectedDataSource,
     setFieldMapping,

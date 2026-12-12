@@ -1,5 +1,7 @@
 import type { SelectedAnchor } from './map-types';
 
+export const PRISM_TOOL_ID = 'space-time-prism';
+
 export type PrismModel = 'classic' | 'network-based' | 'network-hull';
 
 export function isNetworkModel(mode: string): mode is 'network-based' | 'network-hull' {

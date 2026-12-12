@@ -115,6 +115,24 @@ class BackendApiService {
     }
   }
 
+  async desktopAnalysisPresets(session: string, preset?: { id: string }): Promise<unknown[] | null> {
+    try {
+      const url = '/api/v1/desktop/analysis-presets' + (preset ? '/' + encodeURIComponent(preset.id) : '');
+      const response = await fetch(url, {
+        method: preset ? 'PUT' : 'GET',
+        headers: { 'X-Desktop-Session': session, ...(preset ? { 'Content-Type': 'application/json' } : {}) },
+        body: preset ? JSON.stringify(preset) : undefined,
+        cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) return null;
+      if (preset) return [];
+      const records: unknown = await response.json();
+      return Array.isArray(records) ? records : null;
+    } catch {
+      return null;
+    }
+  }
+
   async proposeAnalysis(body: AssistantRequest, target: string, token: string, signal: AbortSignal, openRouterKey = ''):
     Promise<{ data: unknown } | { error: string }> {
     if (openRouterKey && (!target.startsWith('openrouter:') || !this.assistantOrigin)) {
