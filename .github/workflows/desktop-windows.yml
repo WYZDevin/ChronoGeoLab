@@ -37,7 +37,7 @@ jobs:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v4
       - run: uv sync --project desktop --locked --python 3.12
-      - run: uv run --project desktop --locked python -m pytest desktop/tests -v
+      - run: uv run --project desktop --locked python -m pytest desktop/tests -v -W error::pytest.PytestUnhandledThreadExceptionWarning
       - name: Ensure WebView2 is available for the Windows launch check
         if: runner.os == 'Windows'
         shell: pwsh

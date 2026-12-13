@@ -8,6 +8,7 @@ import os
 import secrets
 import sys
 import threading
+from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from urllib.request import urlopen
@@ -15,7 +16,7 @@ from urllib.request import urlopen
 from flask import abort, send_from_directory
 from release import VERSION
 from smoke import check_analysis, check_assistant, check_window
-from waitress import create_server
+from waitress import create_server, wasyncore
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,24 @@ def data_directory():
     return directory
 
 
+@contextmanager
+def local_server(app):
+    channels = {}
+    server = create_server(app, map=channels, host="127.0.0.1", port=0, threads=4)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.effective_port}"
+    finally:
+        server.task_dispatcher.shutdown()
+        # Close idle browser connections and the listener on Waitress's own thread.
+        # Closing them from the UI thread can invalidate a pending select() on macOS.
+        server.trigger.pull_trigger(lambda: wasyncore.close_all(channels))
+        thread.join(timeout=5)
+        if thread.is_alive() or channels:
+            raise RuntimeError("The local analysis server did not shut down cleanly.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     checks = parser.add_mutually_exclusive_group()
@@ -81,8 +100,6 @@ def main():
     handler = RotatingFileHandler(directory / "desktop.log", maxBytes=2_000_000, backupCount=2)
     logging.basicConfig(level=logging.INFO, handlers=[handler])
     os.environ.setdefault("STP_OSM_CACHE_DIR", str(directory / "osm-cache"))
-    server = None
-    thread = None
     try:
         # The launch token is passed in a URL fragment, which stays in the WebView.
         session = secrets.token_urlsafe(32)
@@ -90,39 +107,35 @@ def main():
             frontend_directory(), credential_path=directory / "openrouter.key",
             preset_directory=directory / "analysis-presets", session=session,
         )
-        # Bind port 0 directly: the OS chooses a free port without a reservation race.
-        server = create_server(app, host="127.0.0.1", port=0, threads=4)
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-        url = f"http://127.0.0.1:{server.effective_port}"
-        with urlopen(f"{url}/api/v1/health", timeout=15) as response:
-            assert json.load(response)["status"] == "healthy"
-        if args.smoke_test:
-            with urlopen(url, timeout=15) as response:
-                assert b"<html" in response.read().lower()
-            with urlopen(f"{url}/api/v1/tools", timeout=15) as response:
-                assert response.status == 200
-            with urlopen(f"{url}/examples/group_analysis.py", timeout=15) as response:
-                assert b"def by_person(" in response.read()
-            check_assistant(url)
-            check_analysis(url)
-            print("Desktop smoke test passed: UI, assistant API and all four analysis tools.")
-        else:
-            import webview
+        with local_server(app) as url:
+            with urlopen(f"{url}/api/v1/health", timeout=15) as response:
+                assert json.load(response)["status"] == "healthy"
+            if args.smoke_test:
+                with urlopen(url, timeout=15) as response:
+                    assert b"<html" in response.read().lower()
+                with urlopen(f"{url}/api/v1/tools", timeout=15) as response:
+                    assert response.status == 200
+                with urlopen(f"{url}/examples/group_analysis.py", timeout=15) as response:
+                    assert b"def by_person(" in response.read()
+                check_assistant(url)
+                check_analysis(url)
+                print("Desktop smoke test passed: UI, assistant API and all four analysis tools.")
+            else:
+                import webview
 
-            webview.settings["ALLOW_DOWNLOADS"] = True
-            window = webview.create_window(
-                f"ChronoGeoLab {VERSION}", f"{url}/#desktop-session={session}",
-                width=1440, height=960, min_size=(1000, 700),
-            )
-            ready = threading.Event()
-            webview.start(
-                func=check_window if args.window_test else None, args=(window, ready),
-                gui="edgechromium" if sys.platform == "win32" else None,
-                storage_path=str(directory / "webview"),
-            )
-            if args.window_test and not ready.is_set():
-                raise RuntimeError("The native browser did not render the workspace.")
+                webview.settings["ALLOW_DOWNLOADS"] = True
+                window = webview.create_window(
+                    f"ChronoGeoLab {VERSION}", f"{url}/#desktop-session={session}",
+                    width=1440, height=960, min_size=(1000, 700),
+                )
+                ready = threading.Event()
+                webview.start(
+                    func=check_window if args.window_test else None, args=(window, ready),
+                    gui="edgechromium" if sys.platform == "win32" else None,
+                    storage_path=str(directory / "webview"),
+                )
+                if args.window_test and not ready.is_set():
+                    raise RuntimeError("The native browser did not render the workspace.")
         return 0
     except Exception:
         logger.exception("Desktop startup failed")
@@ -135,12 +148,6 @@ def main():
                 0x10,
             )
         return 1
-    finally:
-        if server is not None:
-            server.task_dispatcher.shutdown()
-            server.close()
-        if thread is not None:
-            thread.join(timeout=3)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,9 @@
 
 import importlib.util
 import sys
+from http.client import HTTPConnection
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -23,6 +25,20 @@ def test_desktop_serves_ui_assets_and_real_api(tmp_path):
     assert client.get("/api/v1/tools").status_code == 200
     for path in ("/api/unknown", "/assets/missing.js", "/../main.py", "/assets/../../main.py"):
         assert client.get(path).status_code == 404
+
+
+def test_server_stops_with_idle_webview_connection(tmp_path):
+    (tmp_path / "index.html").write_text("<html>desktop</html>")
+    app = desktop.create_desktop_app(tmp_path)
+    with desktop.local_server(app) as url:
+        connection = HTTPConnection(urlsplit(url).netloc, timeout=5)
+        connection.request("GET", "/")
+        assert connection.getresponse().read() == b"<html>desktop</html>"
+        assert connection.sock is not None
+    try:
+        assert connection.sock.recv(1) == b""
+    finally:
+        connection.close()
 
 
 def test_missing_frontend_fails_before_opening_window(tmp_path):
