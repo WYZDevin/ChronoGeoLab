@@ -13,6 +13,12 @@ Mac 的芯片类型可在“关于本机”中查看。Windows 需要 [Microsoft
 本次 Windows 包没有发布者数字签名，Mac 应用仅使用本地临时签名，未经 Apple 公证。系统可能提示风险或阻止启动。
 请从项目发布页下载，核对 `SHA256SUMS.txt` 中对应文件的 SHA-256，并遵守所在机构的软件安装要求。
 
+## Windows 单文件便携试用版
+
+修复分支的构建产物为 `*-Windows-x64-portable.exe`。若从 GitHub Actions 下载得到 ZIP，先将它解压到新目录，再以普通用户身份打开其中的 EXE。无需复制旧包的 `_internal` 文件夹。每次启动时需要将组件释放到系统临时目录，请预留足够空间。首次打开可能需要等待片刻。
+
+已发布的 Beta 1 ZIP 使用文件夹形式。若日志中显示 `Failed to resolve Python.Runtime.Loader.Initialize`，说明 Windows 加载 .NET 组件时失败。部分系统会将下载来源标记传递给解压出的 DLL。可改用同版安装程序或单文件便携版。无需关闭系统保护或修改全局 .NET 配置。
+
 ## 数据与网络
 
 程序使用 pywebview 显示工作区，Waitress 只监听本机 `127.0.0.1` 的随机端口，退出窗口后关闭服务。
@@ -37,10 +43,10 @@ uv run --project desktop --locked python desktop/build.py --window-test
 ```
 
 脚本安装前端依赖，使用同源 API 构建界面，通过 PyInstaller 打包，将可分发文件保存到 `desktop/dist/release/`。版本号由 `desktop/release.py` 指定。已有前端依赖时可加 `--skip-install`。
-GitHub Actions 的 **Desktop packages** 会在推送至 `codex/desktop-beta-*` 或 `codex/windows-desktop-*` 分支时运行，在三类原生环境中分别打包、验证并上传构建产物。工作流不会自动发布版本。
+GitHub Actions 的 **Desktop packages** 会在推送至 `codex/desktop-beta-*` 或 `codex/windows-desktop-*` 分支时运行，前者构建三类原生包，后者仅构建 Windows 包。工作流不会自动发布版本。
 
-Windows 验证覆盖便携版解压、临时安装、运行和卸载。Mac 验证覆盖磁盘映像校验、只读挂载、应用签名完整性和可执行文件架构。
-`--smoke-test` 检查首页、Python 示例、健康状态、工具列表、助手参数校验和四类本地计算，不发送模型请求。构建选项 `--window-test` 另会打开安装后的 Windows 程序或挂载映像中的 Mac 应用，确认工作区加载后关闭。该选项需要图形会话。
+Windows 验证覆盖带下载来源标记的独立便携 EXE、临时安装、运行和卸载。Mac 验证覆盖磁盘映像校验、只读挂载、应用签名完整性和可执行文件架构。
+`--smoke-test` 检查首页、Python 示例、健康状态、工具列表、助手参数校验和四类本地计算，不发送模型请求。构建选项 `--window-test` 另会打开Windows 便携和安装版本或挂载映像中的 Mac 应用，确认工作区加载后关闭。该选项需要图形会话。
 Linux 可运行无窗口验证，生成的 Linux 包仅供开发检查。
 
 ```sh

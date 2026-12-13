@@ -11,18 +11,18 @@ permissions:
 jobs:
   desktop:
     name: Build and test ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ matrix.target == 'Windows-x64' && 'windows-2025'
+          || matrix.target == 'macOS-arm64' && 'macos-15'
+          || 'macos-15-intel' }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2025
-            target: Windows-x64
-          - os: macos-15
-            target: macOS-arm64
-          - os: macos-15-intel
-            target: macOS-x86_64
+        target: >-
+          ${{ fromJSON(startsWith(github.ref, 'refs/heads/codex/windows-desktop-')
+              && '["Windows-x64"]'
+              || '["Windows-x64", "macOS-arm64", "macOS-x86_64"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,11 +45,16 @@ jobs:
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe")) {
             choco install webview2-runtime --yes --no-progress
           }
+      - name: Check the original Beta 1 ZIP with and without a download mark
+        if: startsWith(github.ref, 'refs/heads/codex/windows-desktop-portable-')
+        run: python desktop/check_beta1_download.py
       - name: Build and test final packages
         run: uv run --project desktop --locked python desktop/build.py --window-test
       - uses: actions/upload-artifact@v4
         with:
           name: ChronoGeoLab-${{ matrix.target }}
-          path: desktop/dist/release/*
+          path: >-
+            ${{ startsWith(github.ref, 'refs/heads/codex/windows-desktop-portable-')
+                && 'desktop/dist/release/*-portable.exe' || 'desktop/dist/release/*' }}
           compression-level: 0
           if-no-files-found: error

@@ -14,6 +14,19 @@ desktop = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(desktop)
 
 
+@pytest.mark.parametrize(("error", "expected", "irrelevant"), [
+    (RuntimeError("Failed to resolve Python.Runtime.Loader.Initialize from Python.Runtime.dll"),
+     "Python.Runtime.dll", "WebView2"),
+    (RuntimeError("WebView2 runtime not found"), "Microsoft Edge WebView2", "Python.Runtime.dll"),
+    (PermissionError("Access is denied"), "Access is denied", "WebView2"),
+])
+def test_startup_dialog_identifies_the_failing_component(error, expected, irrelevant):
+    message = desktop.windows_startup_message(error, Path("desktop.log"))
+    assert expected in message
+    assert irrelevant not in message
+    assert "desktop.log" in message
+
+
 def test_desktop_serves_ui_assets_and_real_api(tmp_path):
     (tmp_path / "index.html").write_text("<html>desktop</html>")
     (tmp_path / "assets").mkdir()

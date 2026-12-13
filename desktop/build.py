@@ -45,7 +45,22 @@ def windows(window_test):
     if platform.machine().lower() not in ("amd64", "x86_64"):
         raise SystemExit("Build the Windows distribution on x64.")
     name = f"ChronoGeoLab-{VERSION}-Windows-x64"
-    portable_zip(name + "-portable", "ChronoGeoLab.exe")
+    portable = RELEASE / f"{name}-portable.exe"
+    shutil.copyfile(DIST / "ChronoGeoLab-Portable.exe", portable)
+    with tempfile.TemporaryDirectory(prefix="cgl-download-") as directory:
+        # Test a fresh copy with no adjacent _internal folder, as downloaded.
+        downloaded = Path(directory) / "Downloads" / portable.name
+        downloaded.parent.mkdir()
+        shutil.copyfile(portable, downloaded)
+        marker = Path(f"{downloaded}:Zone.Identifier")
+        marker.write_bytes(b"[ZoneTransfer]\r\nZoneId=3\r\n")
+        smoke(downloaded)
+        if window_test:
+            smoke(downloaded, window=True)
+        if b"ZoneId=3" not in marker.read_bytes():
+            raise RuntimeError("The portable test must preserve the Windows download mark.")
+        print("Verified standalone Windows download with ZoneId=3.", flush=True)
+
     compiler = shutil.which("ISCC.exe") or (
         Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"
     )

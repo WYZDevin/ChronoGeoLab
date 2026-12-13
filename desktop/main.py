@@ -90,6 +90,20 @@ def local_server(app):
             raise RuntimeError("The local analysis server did not shut down cleanly.")
 
 
+def windows_startup_message(error, log):
+    detail = str(error)
+    if "Python.Runtime.Loader.Initialize" in detail or "Python.Runtime.dll" in detail:
+        hint = (
+            "Windows could not load Python.Runtime.dll, the app's .NET component. "
+            "If you used the folder-based ZIP, try the standalone portable EXE or installer."
+        )
+    elif "webview2" in detail.lower():
+        hint = "Check that Microsoft Edge WebView2 Runtime is installed and up to date."
+    else:
+        hint = f"{type(error).__name__}: {detail[:350]}"
+    return f"ChronoGeoLab {VERSION} could not start.\n\n{hint}\n\nDetails: {log}"
+
+
 def main():
     parser = argparse.ArgumentParser()
     checks = parser.add_mutually_exclusive_group()
@@ -137,13 +151,12 @@ def main():
                 if args.window_test and not ready.is_set():
                     raise RuntimeError("The native browser did not render the workspace.")
         return 0
-    except Exception:
+    except Exception as error:
         logger.exception("Desktop startup failed")
         if sys.platform == "win32" and not (args.smoke_test or args.window_test):
             ctypes.windll.user32.MessageBoxW(
                 0,
-                f"ChronoGeoLab could not start. Ensure Microsoft Edge WebView2 Runtime is installed.\n"
-                f"Details: {directory / 'desktop.log'}",
+                windows_startup_message(error, directory / "desktop.log"),
                 "ChronoGeoLab",
                 0x10,
             )

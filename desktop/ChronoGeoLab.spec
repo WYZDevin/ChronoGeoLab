@@ -34,6 +34,15 @@ exe = EXE(
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="ChronoGeoLab")
 
+if sys.platform == "win32":
+    # Keep the installed build in a folder. In the portable build the managed
+    # assemblies travel inside the EXE, not as separate downloads in a ZIP.
+    portable = EXE(
+        pyz, a.scripts, a.binaries, a.datas, [],
+        name="ChronoGeoLab-Portable", console=False,
+        icon=str(desktop / "ChronoGeoLab.ico"),
+    )
+
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,
