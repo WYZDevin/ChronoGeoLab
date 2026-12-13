@@ -43,7 +43,7 @@ export function bindContext(state: RootState, source?: DataSource) {
   }
   return { source: undefined, fields: [], tools: prismTools, area: selectActiveResearchArea(state) };
 }
-export interface LocalBindings { environment?: DataSource; indicator?: string; singlePerson?: boolean }
+export interface LocalBindings { environment?: DataSource; indicator?: string; singlePerson?: boolean; focusId?: string }
 export type Context = ReturnType<typeof bindContext> & LocalBindings;
 
 export function checkContext(state: RootState, ctx: Context) {
@@ -95,6 +95,7 @@ function bindOptions(action: DataAction, name: (ref: string) => string) {
 
 export interface Receipt {
   action: DataAction;
+  focusId?: string;
   runId: string;
   summary: ReturnType<typeof getAnalysisSummary>;
 }
@@ -184,6 +185,7 @@ export class CommandDispatcher {
       }
       const { metadata, map, data: dataState } = check();
       const options: Record<string, unknown> = bindOptions(valid, name);
+      if (ctx.focusId !== undefined) options.focusId = ctx.focusId;
       if (valid.toolId === 'space-time-cube' && valid.options.cubeMeasure && valid.options.cubeMeasure !== 'point_count') {
         if (!options.userIdField && !ctx.singlePerson) throw new Error('Group by person or confirm a single person.');
         if (ctx.singlePerson) options.singlePerson = true;
@@ -221,7 +223,7 @@ export class CommandDispatcher {
           ? null : state.trajectoryTimeWindow,
       }));
       const after = this.store.getState().map;
-      const receipt = { action: valid, runId, summary };
+      const receipt = { action: valid, runId, summary, focusId: ctx.focusId };
       const applied = { receipt, group: { datasets, layers }, view, context: ctx };
       assertUnchanged(after, applied);
       this.active = applied;

@@ -14,6 +14,9 @@ def test_list_tools(client):
         "space-time-prism",
     }
 
+    prism = next(t for t in tools if t["id"] == "space-time-prism")
+    assert prism["executionPolicy"] == "backend_only"
+
     for t in tools:
         assert "name" in t
         assert "version" in t

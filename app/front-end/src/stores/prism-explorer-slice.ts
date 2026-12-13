@@ -6,17 +6,9 @@ import type { PrismAnchorPair, PrismAnchorSlot, SelectedAnchor } from '@/interfa
 export type PrismExplorerMode = 'idle' | 'selectingA' | 'selectingB' | 'ready' | 'computing';
 
 export interface PrismParams {
-  prismMode: string;
   speedMode: string;
   customSpeed: number;
-  durationMinutes: number;
-  bufferMeters: number;
   timeSlices: number;
-  showPPA: boolean;
-  showAxes: boolean;
-  timeBreaks: string;
-  roadNetworkDatasetId: string;
-  h3Resolution: number;
   minActivityMinutes: number;
   /**
    * Realistic-speed adjustment (road-network prism): 'off' = free-flow profile
@@ -26,12 +18,6 @@ export interface PrismParams {
   speedAdjustment: 'off' | 'auto' | 'manual';
   /** Real speed = factor × profile speed (used when speedAdjustment='manual'). */
   speedFactor: number;
-  /**
-   * Optional total-time-budget override (minutes) for the road-network prism.
-   * When set, it replaces the default T = t_B − t_A derived from the two
-   * anchor timestamps.
-   */
-  totalBudgetMinutes: number;
 }
 
 interface PrismExplorerState {
@@ -57,21 +43,12 @@ const initialState: PrismExplorerState = {
   view: DEFAULT_PRISM_VIEW,
   presetId: null,
   params: {
-    prismMode: 'classic',
     speedMode: 'walking',
     customSpeed: 5,
-    durationMinutes: 45,
-    bufferMeters: 100,
     timeSlices: 15,
-    showPPA: true,
-    showAxes: true,
-    timeBreaks: 'auto',
-    roadNetworkDatasetId: '',
-    h3Resolution: 9,
     minActivityMinutes: 0,
     speedAdjustment: 'off',
     speedFactor: 0.7,
-    totalBudgetMinutes: 30,
   },
   ownedDatasetIds: [],
   ownedLayerIds: [],
@@ -87,9 +64,9 @@ const prismExplorerSlice = createSlice({
       state.anchorB = null;
     },
 
-    startPlannedPrism(state, action: PayloadAction<{ params: Partial<PrismParams>; anchors: PrismAnchorPair; presetId?: string }>) {
+    startPlannedPrism(state, action: PayloadAction<{ params: PrismParams; anchors: PrismAnchorPair; presetId?: string }>) {
       const { params, anchors: [a, b], presetId } = action.payload;
-      state.params = { ...initialState.params, ...params, prismMode: 'network-hull' };
+      state.params = params;
       state.presetId = presetId ?? null;
       state.anchorA = a;
       state.anchorB = b;
@@ -128,9 +105,9 @@ const prismExplorerSlice = createSlice({
       Object.assign(state.params, action.payload);
     },
 
-    setPrismPreset(state, action: PayloadAction<{ id: string; params: Partial<PrismParams> }>) {
+    setPrismPreset(state, action: PayloadAction<{ id: string; params: PrismParams }>) {
       state.presetId = action.payload.id;
-      Object.assign(state.params, action.payload.params);
+      state.params = action.payload.params;
     },
 
     updatePrismView(state, action: PayloadAction<Partial<PrismView>>) {

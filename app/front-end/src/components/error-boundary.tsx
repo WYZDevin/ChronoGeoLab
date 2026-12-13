@@ -129,7 +129,7 @@ export class ErrorBoundary extends Component<Props, State> {
             {/* Attribution */}
             <div className="mt-8 pt-6 border-t border-gray-200 text-center">
               <p className="text-sm text-gray-600">
-                ChronoGeoLab v2.0.0
+                ChronoGeoLab {import.meta.env.VITE_DESKTOP_VERSION}
               </p>
               <p className="text-xs text-gray-500 mt-1">
                 If this error continues, please report it with the error details above

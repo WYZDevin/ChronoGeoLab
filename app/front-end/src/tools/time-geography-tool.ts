@@ -70,7 +70,7 @@ export class TimeGeographyTool implements SimpleTool {
       {
         key: 'userIdField',
         label: 'User ID Column',
-        note: 'Only for multi-user trajectory data',
+        note: 'Choose a column to map all IDs or focus on one.',
         description: 'Split the trajectory by this column — each user is drawn as its own distinctly-colored path',
         type: 'field',
         defaultValue: '',

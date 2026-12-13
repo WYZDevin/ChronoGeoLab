@@ -11,6 +11,8 @@ on:
   push:
     tags:
       - "v*"
+      # Desktop betas must never replace the stable Docker images.
+      - "!v*-beta*"
   workflow_dispatch:
     inputs:
       tag:

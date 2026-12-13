@@ -7,7 +7,7 @@ import geopandas as gpd
 import pytest
 from shapely.geometry import Point
 
-from app.tools.space_time_prism.network_prism import execute_network_anchor_prism
+from app.tools.space_time_prism.interactive import execute_anchor_prism
 from app.tools.space_time_prism.ppa_engine.graph_build import build_road_graph
 from app.tools.space_time_prism.ppa_engine.graph_cache import clear_cache
 from app.tools.space_time_prism.ppa_engine.profiles import make_mode_profile
@@ -60,9 +60,8 @@ def _opts(**overrides):
 
 
 def _run(**overrides):
-    return execute_network_anchor_prism(
+    return execute_anchor_prism(
         _ANCHOR_A, _ANCHOR_B, _opts(**overrides),
-        z_start=0.0, z_end=1000.0, total_height=1000.0,
     )
 
 
@@ -149,14 +148,14 @@ class TestResolve:
 
 class TestEndToEnd:
     def test_manual_factor_scales_travel_times(self):
-        base = _run()[0]
-        slow = _run(speedAdjustment="manual", speedFactor=0.9)[0]
-        ratio = slow["forward_sec"].max() / base["forward_sec"].max()
+        base = _run()[-1]
+        slow = _run(speedAdjustment="manual", speedFactor=0.9)[-1]
+        ratio = slow["shortest_path_sec"].iloc[0] / base["shortest_path_sec"].iloc[0]
         assert ratio == pytest.approx(1.0 / 0.9, rel=0.05)
 
     def test_slow_factor_makes_budget_infeasible(self):
         # Real shortest path 1603/0.5 ≈ 3206 s > 2700 s budget-after-activity.
-        with pytest.raises(ValueError, match="infeasible|exceed"):
+        with pytest.raises(ValueError, match="No directed route fits"):
             _run(speedAdjustment="manual", speedFactor=0.5)
 
     def test_auto_calibrates_from_trajectory(self):
@@ -169,15 +168,14 @@ class TestEndToEnd:
             geometry=[Point(i * step_deg, 0.0) for i in range(20)],
             crs="EPSG:4326",
         )
-        with pytest.raises(ValueError, match="infeasible|exceed"):
-            execute_network_anchor_prism(
+        with pytest.raises(ValueError, match="No directed route fits"):
+            execute_anchor_prism(
                 _ANCHOR_A, _ANCHOR_B, _opts(speedAdjustment="auto"),
-                z_start=0.0, z_end=1000.0, total_height=1000.0,
-                trajectory_gdf=traj, time_field="_timestamp",
+                gdf=traj, time_field="_timestamp",
             )
 
-    def test_off_matches_legacy_results(self):
-        base = _run()[0]
-        off = _run(speedAdjustment="off")[0]
+    def test_off_matches_default_speed(self):
+        base = _run()[-1]
+        off = _run(speedAdjustment="off")[-1]
         assert len(base) == len(off)
-        assert base["forward_sec"].max() == pytest.approx(off["forward_sec"].max())
+        assert base["shortest_path_sec"].iloc[0] == pytest.approx(off["shortest_path_sec"].iloc[0])

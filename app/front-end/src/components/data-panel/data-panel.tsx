@@ -14,12 +14,11 @@ import {
 import { uploadDataFromFile, removeDataSourceWithCleanup } from '../../stores/data-thunks';
 import {
   saveProject,
-  exportProject,
-  importProject,
   clearProject,
   getStorageInfo,
   type StorageInfo
 } from '../../services/persistence-service';
+import { exportProject, importProject } from '../../services/project-backup';
 import { CSVUploadDialog } from '../csv-upload/csv-upload-dialog';
 import { ResearchAreaControl } from '../research-area/research-area-control';
 import { Button } from '../ui/button';
@@ -77,6 +76,7 @@ interface UploadState {
 const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = false, onToggleCollapse }) => {
   const dispatch = useDispatch<AppDispatch>();
   const dataSources = useAppSelector(selectAllDataSources);
+  const dataSourcesById = useAppSelector(state => state.data.dataSources);
   const selectedIds = useAppSelector(selectSelectedDataSourceIds);
 
   const [expandedSources, setExpandedSources] = useState<Set<string>>(new Set());
@@ -92,6 +92,9 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
   const [sortBy, setSortBy] = useState<'name' | 'date' | 'size'>('date');
   const [showCSVDialog, setShowCSVDialog] = useState(false);
   const [showUploadOptionsDialog, setShowUploadOptionsDialog] = useState(false);
+  const [projectTransfer, setProjectTransfer] = useState<'export' | 'import' | null>(null);
+  const [projectFeedback, setProjectFeedback] = useState<{ message: string; error?: boolean } | null>(null);
+  const transferringProject = projectTransfer !== null;
 
   // Update storage info when data changes
   useEffect(() => {
@@ -208,11 +211,7 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
   // Persistence handlers
   const handleSaveProject = async () => {
     try {
-      const dataSourcesObj = dataSources.reduce((acc, ds) => {
-        acc[ds.id] = ds;
-        return acc;
-      }, {} as Record<string, typeof dataSources[0]>);
-      await saveProject(dataSourcesObj, selectedIds);
+      await saveProject(dataSourcesById, selectedIds);
       alert('Project saved successfully!');
       setStorageInfo(await getStorageInfo());
     } catch (error) {
@@ -220,29 +219,34 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
     }
   };
 
-  const handleExportProject = () => {
+  const handleExportProject = async () => {
+    setProjectTransfer('export');
+    setProjectFeedback(null);
     try {
-      const dataSourcesObj = dataSources.reduce((acc, ds) => {
-        acc[ds.id] = ds;
-        return acc;
-      }, {} as Record<string, typeof dataSources[0]>);
-      exportProject(dataSourcesObj, selectedIds);
+      await exportProject(dataSourcesById, selectedIds);
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to export project');
+      setProjectFeedback({ message: error instanceof Error ? error.message : 'Failed to export project', error: true });
+    } finally {
+      setProjectTransfer(null);
     }
   };
 
   const handleImportProject = async (file: File) => {
+    setProjectTransfer('import');
+    setProjectFeedback(null);
     try {
       const projectData = await importProject(file);
       dispatch(loadProjectData({
         dataSources: projectData.dataSources,
         selectedIds: projectData.selectedIds,
       }));
-      alert(`Project imported successfully! Loaded ${Object.keys(projectData.dataSources).length} data sources.`);
+      const count = Object.keys(projectData.dataSources).length;
+      setProjectFeedback({ message: `Project imported. ${count} data ${count === 1 ? 'source' : 'sources'} loaded.` });
       setStorageInfo(await getStorageInfo());
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to import project');
+      setProjectFeedback({ message: error instanceof Error ? error.message : 'Failed to import project', error: true });
+    } finally {
+      setProjectTransfer(null);
     }
   };
 
@@ -303,24 +307,25 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
 
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" aria-label="Project actions" title="Project actions">
+                <Button variant="outline" size="sm" aria-busy={transferringProject} aria-label="Project actions" title="Project actions">
                   <MoreVertical className="w-4 h-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="z-[9999]">
-                <DropdownMenuItem onClick={handleSaveProject}>
+                <DropdownMenuItem disabled={transferringProject} onClick={handleSaveProject}>
                   <Save className="w-4 h-4 mr-2" />
                   Save Project
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={handleImportClick}>
+                <DropdownMenuItem disabled={transferringProject} onClick={handleImportClick}>
                   <FolderOpen className="w-4 h-4 mr-2" />
                   Load Project
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={handleExportProject}>
+                <DropdownMenuItem disabled={transferringProject} onClick={handleExportProject}>
                   <Download className="w-4 h-4 mr-2" />
                   Export Project
                 </DropdownMenuItem>
                 <DropdownMenuItem
+                  disabled={transferringProject}
                   onClick={handleClearAll}
                   className="text-destructive"
                 >
@@ -347,6 +352,13 @@ const DataPanel: React.FC<DataPanelProps> = ({ className = '', isCollapsed = fal
             )}
           </div>
         </div>
+        {projectTransfer && <p role="status" className="mb-2 text-xs text-muted-foreground">
+          {projectTransfer === 'export' ? 'Exporting project…' : 'Loading project…'}
+        </p>}
+        {projectFeedback && <p role={projectFeedback.error ? 'alert' : 'status'}
+          className={`mb-2 text-sm ${projectFeedback.error ? 'text-destructive' : 'text-success'}`}>
+          {projectFeedback.message}
+        </p>}
 
         {!isCollapsed && (
           <>

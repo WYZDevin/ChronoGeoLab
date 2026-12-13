@@ -534,3 +534,21 @@ test('dynamic exposure requires local bindings and reports both passes of the Cu
   expect(runs[0].exposureSamples).toBeUndefined();
   expect(runs[1].exposureSamples?.values).toContain(12);
 });
+
+test('keeps a single ID local to the reviewed run and restores it on edit', async ({ page }) => {
+  await page.route('**/assistant/capabilities*', r => r.fulfill({ json: { version: 1, enabled: false } }));
+  await upload(page);
+  await page.getByRole('button', { name: 'Path + stays' }).click();
+  const card = page.getByRole('region', { name: 'Review analysis' });
+  await card.getByRole('radio', { name: 'One ID' }).check();
+  await card.getByLabel('Person or trajectory ID').selectOption('Bob');
+  const sent = page.waitForRequest(r => r.url().endsWith(execute) && r.method() === 'POST');
+  await card.getByRole('button', { name: 'Run analysis' }).click();
+  const body = (await sent).postDataJSON();
+  expect(body.options).not.toHaveProperty('focusId');
+  expect(body.data.features).toHaveLength(8);
+  expect(body.data.features.every((f: GeoJSON.Feature) => f.properties?.user_id === 'Bob')).toBe(true);
+  await expect(page.getByText('Selected ID · Bob')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit last settings' }).click();
+  await expect(card.getByLabel('Person or trajectory ID')).toHaveValue('Bob');
+});

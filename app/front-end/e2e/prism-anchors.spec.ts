@@ -143,24 +143,18 @@ test('Prism Explorer clears a single anchor and removes the result based on that
   await expect(marker(page, 'A')).toBeVisible();
   await expect(marker(page, 'B')).toBeVisible();
 
-  await page.route('**/api/v1/tools/space-time-prism/execute', route => route.fulfill({ json: {
-    success: true,
-    outputs: [{
-      type: 'FeatureCollection',
-      features: features.slice(0, 2).map((feature, index) => ({
-        ...feature,
-        properties: {
-          ...feature.properties, z: points[index].alt,
-          _dataset_type: 'prism-anchors', anchor_role: index === 0 ? 'start_anchor' : 'end_anchor',
-        },
-      })),
-    }],
-  } }));
+  const road = { type: 'FeatureCollection', features: [{
+    type: 'Feature', properties: { highway: 'residential' },
+    geometry: { type: 'LineString', coordinates: points.slice(0, 2).map(p => [p.lng, p.lat]) },
+  }] };
+  await page.getByLabel('Travel mode').selectOption('driving');
+  await page.getByLabel('Road network GeoJSON').setInputFiles({
+    name: 'anchor-road.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(road)),
+  });
 
-  await page.getByRole('button', { name: 'Original', exact: true }).click();
   const build = page.getByRole('button', { name: 'Start Building' });
   await build.click();
-  const result = page.getByText('Anchor Points (A/B)', { exact: true });
+  const result = page.getByRole('region', { name: 'Prism result' });
   await expect(result).toBeVisible();
   await clear(page, 'A').click();
   await expect(result).toHaveCount(0);

@@ -1,14 +1,15 @@
 """Research-area pre-clipping of the two-anchor network prism OSM download."""
 
 import geopandas as gpd
+import pytest
 from shapely.geometry import LineString
 
-from app.tools.space_time_prism import network_prism as np_mod
+from app.tools.space_time_prism import directed_prism
+from app.tools.space_time_prism.interactive import execute_anchor_prism
 from app.tools.space_time_prism.network_prism import (
     _anchor_ellipse_bbox,
     _intersect_bbox,
     _research_area_geom,
-    _try_auto_download_osm_for_anchors,
 )
 from app.tools.space_time_prism.ppa_engine import make_mode_profile
 from app.tools.space_time_prism.ppa_engine.extent import is_extent_too_large
@@ -45,19 +46,17 @@ def test_research_area_geom_handles_missing_and_feature():
     assert geom is not None and not geom.is_empty
 
 
-def test_download_skips_when_area_disjoint_from_anchors():
-    profile = make_mode_profile("walking")
-    warnings: list[str] = []
-    roads = _try_auto_download_osm_for_anchors(
-        profile, 600.0,
-        anchor_a={"lng": -72.0, "lat": 41.0},
-        anchor_b={"lng": -72.01, "lat": 41.01},
-        warnings=warnings,
-        max_area_km2=None,
-        research_area=_area(0, 0, 1, 1),  # far away
-    )
-    assert roads is None
-    assert any("does not overlap" in w for w in warnings)
+def test_download_skips_when_area_disjoint_from_anchors(monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("unreachable research area triggered a road download")
+
+    monkeypatch.setattr(directed_prism, "fetch_or_cache_osm_roads", unexpected)
+    with pytest.raises(ValueError, match="inside the active research area"):
+        execute_anchor_prism(
+            {"lng": -72, "lat": 41, "timestamp": 0},
+            {"lng": -72.01, "lat": 41.01, "timestamp": 600_000},
+            {"_researchArea": _area(0, 0, 1, 1)},
+        )
 
 
 def test_download_clips_extent_to_area(monkeypatch):
@@ -69,14 +68,13 @@ def test_download_clips_extent_to_area(monkeypatch):
         captured["bbox"] = bbox
         return gpd.GeoDataFrame(
             {"highway": ["residential"]},
-            geometry=[LineString([(-72.0, 41.0), (-72.005, 41.005)])],
+            geometry=[LineString([(-72.0, 41.0), (-72.01, 41.01)])],
             crs="EPSG:4326",
         )
 
-    monkeypatch.setattr(np_mod, "fetch_or_cache_osm_roads", fake_fetch)
+    monkeypatch.setattr(directed_prism, "fetch_or_cache_osm_roads", fake_fetch)
 
     profile = make_mode_profile("driving")
-    warnings: list[str] = []
     # The unclipped ellipse exceeds the driving cap. The research area fits.
     anchor_a = {"lng": -72.0, "lat": 41.0}
     anchor_b = {"lng": -72.01, "lat": 41.01}
@@ -84,15 +82,11 @@ def test_download_clips_extent_to_area(monkeypatch):
     extent = _anchor_ellipse_bbox(anchor_a, anchor_b, profile, budget_seconds)
     assert is_extent_too_large(extent, profile.mode)[0]
     area = _area(-72.05, 40.95, -71.95, 41.05)
-    roads = _try_auto_download_osm_for_anchors(
-        profile, budget_seconds,
-        anchor_a=anchor_a,
-        anchor_b=anchor_b,
-        warnings=warnings,
-        max_area_km2=None,
-        research_area=area,
+    roads, _ = execute_anchor_prism(
+        {**anchor_a, "timestamp": 0}, {**anchor_b, "timestamp": budget_seconds * 1000},
+        {"speedMode": "driving", "_researchArea": area},
     )
-    assert roads is not None and not roads.empty
-    assert any("Clipped OSM download extent to the research area" in w for w in warnings)
+    assert not roads.empty
+    assert any("Clipped OSM download extent" in w for w in roads.attrs["warnings"])
     west, _s, east, _n = captured["bbox"]
     assert west >= -72.05 - 1e-9 and east <= -71.95 + 1e-9

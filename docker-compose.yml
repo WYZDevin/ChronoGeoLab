@@ -5,6 +5,9 @@ services:
     ports:
       - "8000:8000"
     environment:
+      STP_OSM_CACHE_DIR: /app/osm-cache
+      STP_OSM_CACHE_MAX_AGE_DAYS: ${STP_OSM_CACHE_MAX_AGE_DAYS:-0}
+      STP_OSM_CACHE_MAX_MB: ${STP_OSM_CACHE_MAX_MB:-2048}
       CGL_AI_ENABLED: ${CGL_AI_ENABLED:-personal}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-}
@@ -13,6 +16,8 @@ services:
       CGL_AI_API_KEY: ${CGL_AI_API_KEY:-}
       CGL_AI_ACCESS_TOKEN: ${CGL_AI_ACCESS_TOKEN:-}
       CGL_AI_ORIGINS: ${CGL_AI_ORIGINS:-}
+    volumes:
+      - osm-cache:/app/osm-cache
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
@@ -35,3 +40,6 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+volumes:
+  osm-cache:

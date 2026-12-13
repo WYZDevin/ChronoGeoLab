@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import type { FeatureCollection } from '@/interfaces/data-interfaces';
+import type { Pin } from '@/stores/pin-slice';
 import type { Mark, PrismDrawing, PrismPart } from '@/interfaces/prism';
 import { SolidPolygonLayer, GeoJsonLayer, ScatterplotLayer, PathLayer, TextLayer, LineLayer, ColumnLayer, PolygonLayer } from '@deck.gl/layers';
-import { DataFilterExtension } from '@deck.gl/extensions';
 import type { DeckLayerDescriptor, MapDataset, AnimationMode, PrismAnchorPair, TrajectorySegment, TrajectoryTimeWindow } from '@/interfaces/map-types';
 import { clipCubePath, cubeSlice } from './cube-playback';
 import { hexToRgb } from './color-schemes';
@@ -75,6 +76,79 @@ export function createDeckLayers(
   return layers;
 }
 
+// Dropped pins: a head at the feature's elevation with a stem down to the
+// ground (z = 0) and a ground contact dot. depthTest:false keeps them visible
+// through 3D geometry (cubes, prisms) they may sit inside.
+export function createPinLayers(pins: Pin[]) {
+  if (pins.length === 0) return [];
+  return [
+    new LineLayer({
+      id: 'pins-stem',
+      data: pins,
+      getSourcePosition: (d: Pin) => [d.lng, d.lat, d.alt ?? 0],
+      getTargetPosition: (d: Pin) => [d.lng, d.lat, 0],
+      updateTriggers: { getSourcePosition: [], getTargetPosition: [] },
+      getColor: [16, 185, 129, 220],
+      getWidth: 2.5,
+      widthUnits: 'pixels' as const,
+      widthMinPixels: 1.5,
+      pickable: false,
+      parameters: { depthTest: false },
+    }),
+    new ScatterplotLayer({
+      id: 'pins-head',
+      data: pins,
+      getPosition: (d: Pin) => [d.lng, d.lat, d.alt ?? 0],
+      updateTriggers: { getPosition: [] },
+      getFillColor: [16, 185, 129, 240],
+      getLineColor: [255, 255, 255, 255],
+      getRadius: 55,
+      radiusUnits: 'meters' as const,
+      radiusMinPixels: 7,
+      radiusMaxPixels: 18,
+      filled: true,
+      stroked: true,
+      lineWidthUnits: 'pixels' as const,
+      getLineWidth: 2.5,
+      pickable: true,
+      parameters: { depthTest: false },
+    }),
+    new ScatterplotLayer({
+      id: 'pins-ground',
+      data: pins,
+      getPosition: (d: Pin) => [d.lng, d.lat, 0],
+      updateTriggers: { getPosition: [] },
+      getFillColor: [16, 185, 129, 120],
+      getRadius: 28,
+      radiusUnits: 'meters' as const,
+      radiusMinPixels: 3,
+      radiusMaxPixels: 9,
+      filled: true,
+      stroked: false,
+      pickable: false,
+    }),
+  ];
+}
+
+export function createResearchAreaLayers(researchArea: FeatureCollection | null, active: boolean, pickable = false) {
+  if (!researchArea?.features.length) return [];
+  return [
+    new GeoJsonLayer({
+      id: 'research-area-boundary',
+      data: researchArea,
+      stroked: true,
+      filled: true,
+      getFillColor: active ? [16, 185, 129, 25] : [120, 120, 120, 15],
+      getLineColor: active ? [16, 185, 129, 220] : [120, 120, 120, 160],
+      getLineWidth: 2,
+      lineWidthUnits: 'pixels' as const,
+      lineWidthMinPixels: 2,
+      pickable,
+      parameters: { depthTest: false },
+    }),
+  ];
+}
+
 /** Drop a line to ground level for each selected anchor above the basemap. */
 export function createPrismAnchorStems(anchors: PrismAnchorPair) {
   const stems = anchors.flatMap((anchor, index) => {
@@ -129,7 +203,7 @@ function buildLayer(
     case 'scatterplot':
       return buildScatterplotLayer(desc, dataset);
     case 'path':
-      return buildPathLayer(desc, dataset, anim);
+      return buildPathLayer(desc);
     case 'line':
       return buildLineLayer(desc, anim, window);
     case 'column':
@@ -277,7 +351,7 @@ function buildScatterplotLayer(desc: DeckLayerDescriptor, dataset: MapDataset) {
 // PathLayer — trajectories, axes lines
 // ---------------------------------------------------------------------------
 
-function buildPathLayer(desc: DeckLayerDescriptor, _dataset: MapDataset, anim: AnimationParams) {
+function buildPathLayer(desc: DeckLayerDescriptor) {
   const cfg = desc.config;
 
   // PathLayer expects data as array of path objects with a `path` property
@@ -302,47 +376,12 @@ function buildPathLayer(desc: DeckLayerDescriptor, _dataset: MapDataset, anim: A
     jointRounded: true,
     capRounded: true,
 
-    // depthTest:false draws paths over solid geometry — the PPA prism is lifted
-    // to "time" altitude where the depth buffer loses precision and Chrome's
-    // ANGLE pipeline would otherwise depth-cull the lines entirely.
     parameters: cfg.depthTest === false ? { depthTest: false } : undefined,
 
     updateTriggers: {
       getColor: [desc.color, cfg.overrideLineColor, cfg.colorField, cfg.colorRange, cfg.colorDomain],
     },
   };
-
-  // GPU-side two-cone time filter (used by the PPA road network). The geometry
-  // is uploaded once; each animation frame only updates the `filterRange`
-  // uniform — no per-frame CPU filtering or buffer re-upload, so scrubbing
-  // through time stays smooth even for tens of thousands of edges. Each path
-  // carries its forward (A→edge) and backward (edge→B) travel times normalised
-  // to [0,1]. At animation time t the reachable slice is { fwd ≤ t AND bwd ≤
-  // 1−t }, so the PPA grows out of anchor A, peaks, and contracts into anchor
-  // B — directly showing how the reachable region differs at each moment.
-  if (cfg.timeFilter2D === true) {
-    const t = anim.progress;
-    layerProps.extensions = [new DataFilterExtension({ filterSize: 2 })];
-    layerProps.getFilterValue = (d: any) =>
-      [d.properties?.fwd_norm ?? 0, d.properties?.bwd_norm ?? 0] as [number, number];
-    // progress ≥ 1 (not animating) → show the full PPA.
-    layerProps.filterRange = t >= 1 ? [[0, 1], [0, 1]] : [[0, t], [0, 1 - t]];
-  }
-
-  // GPU sheet filter (used by the on-map prism sheets). Each path carries the
-  // fraction of the time budget its sheet sits at; animating either reveals
-  // sheets bottom-up (progressive) or isolates the one nearest the current
-  // progress (window) — the prism cross-section sweeping from A to B. Same
-  // upload-once / uniform-update pattern as the two-cone filter above.
-  if (cfg.sheetFilter === true) {
-    const t = anim.progress;
-    layerProps.extensions = [new DataFilterExtension({ filterSize: 1 })];
-    layerProps.getFilterValue = (d: any) => d.properties?._sheet_frac ?? 0;
-    const half = anim.sliceCount > 0 ? 0.5 / anim.sliceCount : 0.05;
-    layerProps.filterRange = t >= 1
-      ? [0, 1]
-      : anim.mode === 'progressive' ? [0, t + half] : [t - half, t + half];
-  }
 
   return new PathLayer(layerProps);
 }
@@ -900,7 +939,7 @@ function buildPrismLayers(desc: DeckLayerDescriptor, frame: PrismDrawing) {
   const out = [];
   if (faces.length) out.push(new SolidPolygonLayer<Mark>({
     ...options, id: desc.id + '-faces', data: faces, _full3d: true,
-    getPolygon: d => d.coords, getFillColor: d => d.color, pickable: false,
+    getPolygon: d => d.coords, getFillColor: d => d.color, pickable: role === 'body',
     updateTriggers: { getPolygon: [], getFillColor: [] },
   }));
   if (paths.length && paths.every(p => p.coords.length === 2)) {
@@ -921,7 +960,7 @@ function buildPrismLayers(desc: DeckLayerDescriptor, frame: PrismDrawing) {
   if (points.length) out.push(new ScatterplotLayer<Mark>({
     ...options, id: desc.id + '-points', data: points,
     getPosition: d => d.coords[0], getFillColor: d => d.color,
-    getRadius: role === 'anchors' ? 8 : role === 'axes' ? 2.5 : 4, radiusUnits: 'pixels', pickable: false,
+    getRadius: role === 'anchors' ? 8 : role === 'axes' ? 2.5 : 4, radiusUnits: 'pixels', pickable: role === 'body',
     updateTriggers: { getPosition: [], getFillColor: [] },
   }));
   if (role === 'envelope' && frame.activeHull) out.push(new PolygonLayer({

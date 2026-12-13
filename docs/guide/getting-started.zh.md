@@ -132,33 +132,15 @@ docker run -d --name cgl-frontend -p 5173:80 yongzwu/chronogeolab-frontend:lates
    ![选择家的位置作为起始锚点](/getting-started/select-home-anchor.png)
    ![选择一个活动停留点作为结束锚点](/getting-started/select-end-anchor.png)
 
-2. **配置参数。** 点击 **Build Space-Time Prism** 打开右侧面板。默认的 **Classic**
-   允许按给定的速度上限向任意方向移动。**Network-based** 沿有方向和通行限制的
-   道路计算可达范围。**Network + Hull** 沿用相同的路网规则，将锚点吸附到
-   可通行道路上，不扣接入时间。下图使用 **Original** 模式，选择驾车和 **Free-flow**。
-   切换模式会保留两个锚点，方便用同一段时间比较结果。
+2. **配置参数。** 点击 **Build Space-Time Prism**，选择出行方式、最少停留时间和切片数。可使用 OpenStreetMap，也可以上传路口相连的 WGS84 道路线。下图用一组双向街道演示。
 
-   ![时空棱柱设置](/getting-started/stp-tool-setting.png)
+   ![Network + Hull 参数](/getting-started/stp-tool-setting.png)
 
-3. **生成棱柱。** 点击 **Start Building**。Classic 显示两个时间锥的交集和地面上的
-   椭圆投影。Network-based 显示每段可达道路的最早到达和最晚离开时间。
-   Network + Hull 用半透明凸包连接各时刻的路网切片。取消勾选 **3D convex hull**
-   即可查看内部路段。凸包可能覆盖不可达的街区，导出结果只记录道路、切片和锚点等
-   分析数据。Original 还会显示潜在停留时间热力图。
+3. **构建棱柱。** 点击 **Start Building**。地面显示可达路段，三维凸包展示路网切片的范围。将鼠标悬停在道路上可查看每个端点的最早到达、最晚离开和可停留秒数。通过 **3D convex hull** 可切换凸包的显示。
 
-   驾车和公交模式下，**Road detail** 会同步调整地面、三维道路和切片播放。
-   **Automatic** 在路网密集时自动隐藏支路，**Main roads** 进一步精简，
-   **All roads (slower)** 恢复完整道路。切换时无需重新计算，凸包、统计和导出
-   始终使用完整可达路网。
+   ![可达路段与三维凸包](/getting-started/stp-result.png)
 
-   ![时空棱柱结果](/getting-started/stp-result.png)
-
-4. **进一步观察。** 在 Classic、Network-based 和 Network + Hull 的结果面板里，通过 **Display**
-   切换连续棱柱、分层切片和可播放的 **Single slice**。打开 **Focused 3D view**
-   可以单独调整时间轴高度，点击 **Export prism GeoJSON** 可导出完整结果。
-   使用 Original 时，点击地图左下角的 **Focused 3D View**。它会放大棱柱，
-   并展示两个锚点之间每个时间切片上的潜在路径区域。按住右键拖拽可以改变
-   视角，也可以点击播放按钮观看棱柱随时间变化的动画。
+4. **查看和导出。** 在 **Display** 中选择 **Single slice** 可逐时播放。**Focused 3D view** 可以调整垂直比例。点击 **Export prism GeoJSON** 可导出路段及其端点时间窗、切片和锚点。
 
    ![Focused 3D View](/getting-started/stp-focused.png)
 

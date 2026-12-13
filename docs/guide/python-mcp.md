@@ -10,6 +10,45 @@ for reachable road fragments or
 [`compute_stp`](../tools/space-time-prism.md#compute-a-prism-directly-in-python)
 for a network prism with anchors and time slices.
 
+## Group analysis in Python
+
+For an individual case, use [One ID](/guide/workflow#choose-one-person-or-map-a-group).
+For group maps and full reports, keep **All IDs**. To define your own
+groups, download the example under **Group analysis in Python** in the tool
+list or below a multi-person Cube report. It only needs Python 3.10+ and
+reads local CSV files. The repository copy is at
+`app/front-end/public/examples/group_analysis.py`.
+
+1. In Space-Time Cube, select a **person ID**. Use person-minutes or unique
+   individuals for a Quality CSV, or dynamic exposure for an Exposure CSV.
+2. Save the script and report in the same folder. For comparisons, add a
+   `groups.csv` with one row per person. Copy IDs exactly from the report.
+   The two sample IDs below illustrate how to label two groups.
+
+   ```csv
+   person,group
+   A,North
+   B,South
+   ```
+
+3. Run the example in that folder. Omit `--groups` to summarize everyone.
+   Omit `-o` to print the table. The example only writes new files.
+
+   ```sh
+   python group_analysis.py trajectory-quality.csv
+   python group_analysis.py dynamic-exposure.csv --groups groups.csv -o exposure-by-group.csv
+   ```
+
+Quality output reports strict person-minutes, the mean of individual coverage
+percentages and pooled coverage weighted by planned time or recorded span.
+People with a zero-length window have no coverage score. Exposure output
+counts people with matches, reports matched time and coverage, and weights
+readings by matched seconds. Sound levels use energy averaging. It skips
+the precomputed pooled row. Groups with no matches have a blank exposure
+estimate. Use one export per run. Duplicate or unassigned IDs stop the
+calculation. For repeated runs from raw GPS, use the SDK below and
+[batch parameter comparisons](#reuse-a-run-or-map).
+
 ## Install from the repository
 
 From the repository root, start the GIS service and leave it running. Skip this

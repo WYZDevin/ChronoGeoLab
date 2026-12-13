@@ -1,7 +1,7 @@
 import type {
-  Color, Marks, Position, PrismDrawing, PrismResult, PrismView, RoadWindow, VertexWindow,
+  Color, Marks, Position, PrismDrawing, PrismResult, PrismView, RoadWindow,
 } from '@/interfaces/prism';
-import { hasRoadDetail, isNetworkModel } from '@/interfaces/prism';
+import { hasRoadDetail } from '@/interfaces/prism';
 import { formatPrismTime } from '@/utils/prism-time';
 import { convexHull, loftPrism, resampleConvexRing, SURFACE_RING_RES } from './prism-hull';
 import { compactSheet, displayRoads } from './prism-road-display';
@@ -10,13 +10,8 @@ const EPS = 1e-6;
 const at = (p: number[], z: number): Position => [p[0], p[1], z];
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const marks = (): Marks => ({ faces: [], paths: [], points: [] });
-export const prismBoundaryColors = {
-  earliest: [0, 132, 123, 220] as Color,
-  latest: [39, 94, 195, 215] as Color,
-};
-const { earliest: teal, latest: blue } = prismBoundaryColors;
-const low: Color = [6, 155, 136, 76];
-const high: Color = [63, 92, 207, 76];
+const teal: Color = [0, 132, 123, 220];
+const blue: Color = [39, 94, 195, 215];
 
 /** Both bounds are affine on each returned fragment. Intersect the two
  * half-intervals at the SAME position, keeping zero-width point solutions. */
@@ -32,23 +27,27 @@ export function cutWindow(w: RoadWindow, elapsed: number): [number, number] | nu
 }
 
 type XY = [number, number];
+type SliceLine = [XY, XY];
+type SliceWindows = Map<XY | SliceLine, RoadWindow>;
 
 function interpolate(p: number[], q: number[], f: number): XY {
   return [mix(p[0], q[0], f), mix(p[1], q[1], f)];
 }
 
 function clippedRoad(
-  line: GeoJSON.Position[], w: RoadWindow, elapsed: number, visit: (a: XY, b?: XY) => void,
+  line: GeoJSON.Position[], w: RoadWindow, elapsed: number,
+  visit: (a: XY, b: XY | undefined, window: RoadWindow, cut: [number, number]) => void,
 ) {
   const cut = cutWindow(w, elapsed);
   if (!cut) return;
   const [p, q] = line;
-  visit(interpolate(p, q, cut[0]), cut[1] - cut[0] < 1e-10 ? undefined : interpolate(p, q, cut[1]));
+  visit(interpolate(p, q, cut[0]), cut[1] - cut[0] < 1e-10 ? undefined : interpolate(p, q, cut[1]), w, cut);
 }
 
 /** All slices share the same clipping, including intermediate samples for the hull. */
 function visitRoadCut(
-  result: PrismResult, elapsed: number, stride: number, visit: (a: XY, b?: XY) => void,
+  result: PrismResult, elapsed: number, stride: number,
+  visit: (a: XY, b?: XY, window?: RoadWindow, cut?: [number, number]) => void,
 ) {
   let sequence = 0;
   for (const { geometry, properties } of result.data.features) {
@@ -66,19 +65,25 @@ function visitRoadCut(
 }
 
 /** The single-slice renderer and GeoJSON export use this same clipping routine. */
-export function roadSlice(result: PrismResult, index: number, stride = 1) {
+export function roadSlice(result: PrismResult, index: number, stride = 1, windows?: SliceWindows) {
   const { metrics, anchors } = result;
   const last = metrics.time_slices - 1;
   const elapsed = metrics.total_budget_sec * index / last;
-  const lines: [XY, XY][] = [], points: XY[] = [];
+  const lines: SliceLine[] = [], points: XY[] = [];
   if (index === 0 || index === last) {
     const anchor = anchors[index === 0 ? 0 : 1];
     points.push([anchor.lng, anchor.lat]);
     return { lines, points, elapsed };
   }
-  visitRoadCut(result, elapsed, stride, (a, b) => {
-    if (b) lines.push([a, b]);
+  visitRoadCut(result, elapsed, stride, (a, b, w, cut) => {
+    const line: SliceLine | undefined = b && [a, b];
+    if (line) lines.push(line);
     else points.push(a);
+    // Hover times belong to the displayed endpoints, including partly clipped roads.
+    if (windows && w && cut) windows.set(line ?? a, cut[0] === 0 && cut[1] === 1 ? w : [
+      mix(w[0], w[2], cut[0]), mix(w[1], w[3], cut[0]),
+      mix(w[0], w[2], cut[1]), mix(w[1], w[3], cut[1]), w[4],
+    ]);
   });
   if (points.length) {
     // At a junction several edges can collapse to the same endpoint. Keep only
@@ -103,10 +108,10 @@ function paint(layer: Marks, coords: Position[], color: Color, fill?: Color) {
   }
 }
 
-function curtain(layer: Marks, a: Position, b: Position, c: Position, d: Position, color: Color) {
+function curtain(layer: Marks, a: Position, b: Position, c: Position, d: Position, color: Color, roadWindow: RoadWindow) {
   // A zero-slack trip is a line. Triangles avoid a degenerate quad at the boundary.
-  if (d[2] - a[2] > EPS) layer.faces.push({ coords: [a, c, d], color });
-  if (c[2] - b[2] > EPS) layer.faces.push({ coords: [a, b, c], color });
+  if (d[2] - a[2] > EPS) layer.faces.push({ coords: [a, c, d], color, roadWindow });
+  if (c[2] - b[2] > EPS) layer.faces.push({ coords: [a, b, c], color, roadWindow });
 }
 
 // Keep the time axis to the left of the prism, with travel roughly left to right.
@@ -192,7 +197,7 @@ function networkSections(result: PrismResult): HullSection[] {
   if (cached) return cached;
   const { cos } = prismFrame(result);
   const intervals = result.metrics.time_slices - 1;
-  // As in Original, loft at least three times as finely as the visible sheets.
+  // Sample at least three intermediate intervals per pair of visible sheets.
   // Even a two-slice display needs interior samples for the continuous shell.
   const subdivisions = Math.max(3, Math.ceil(12 / intervals));
   const steps = intervals * subdivisions;
@@ -235,7 +240,7 @@ export function drawPrism(result: PrismResult, view: PrismView, onlySlice = fals
   const z = (t: number) => mix(a.alt, b.alt, t / T);
   const start: Position = [a.lng, a.lat, a.alt], end: Position = [b.lng, b.lat, b.alt];
   const out: PrismDrawing = {
-    body: marks(), envelope: marks(), ground: marks(), forward: marks(), backward: marks(), axes: marks(),
+    body: marks(), envelope: marks(), ground: marks(), axes: marks(),
     anchors: marks(), anchorsPair: anchors, labels: [], limited: false,
   };
   const { ground, body } = out;
@@ -252,14 +257,12 @@ export function drawPrism(result: PrismResult, view: PrismView, onlySlice = fals
   }
   const continuous = view.mode === 'continuous';
   const single = view.mode === 'single';
-  const network = isNetworkModel(result.metrics.prism_model);
-  const hull = result.metrics.prism_model === 'network-hull';
-  const sections = hull ? networkSections(result) : [];
+  const sections = networkSections(result);
   const envelope = sections.length > 0;
   if (envelope) drawEnvelope(out, sections, start, end, z, view, onlySlice);
   // A straight road or a zero-slack trip may have no cross-section with area.
   // Preserve the exact windows for that case instead of widening a line.
-  out.flatNetwork = hull && !envelope;
+  out.flatNetwork = !envelope;
   const selection = hasRoadDetail(result.metrics) ? displayRoads(result, view.roadDetail) : undefined;
   const displayed = selection?.roads ?? result;
   if (selection && selection.shown < selection.total) {
@@ -271,7 +274,7 @@ export function drawPrism(result: PrismResult, view: PrismView, onlySlice = fals
   out.limited = stride > 1;
   let sequence = 0;
   // When scrubbing a road prism we already have the static geometry on screen.
-  const skipGround = onlySlice && single && network;
+  const skipGround = onlySlice && single;
   const curtainColor: Color = [12, 146, 154, nRoads > 300 ? 13 : 48];
   for (const { geometry: g, properties: props } of features) {
     const kind = props?._dataset_type;
@@ -287,65 +290,36 @@ export function drawPrism(result: PrismResult, view: PrismView, onlySlice = fals
         ground.paths.push({ coords: [at(p, 0), at(q, 0)], color: [30, 103, 108, 155], roadWindow });
         if (!continuous || envelope) continue;
         const l = at(p, z(ea)), r = at(q, z(eb)), u = at(q, z(lb)), v = at(p, z(la));
-        curtain(body, l, r, u, v, curtainColor);
+        curtain(body, l, r, u, v, curtainColor, roadWindow);
         body.paths.push({ coords: [l, r], color: teal, roadWindow });
         if (la - ea > EPS || lb - eb > EPS) body.paths.push({ coords: [v, u], color: blue, roadWindow });
       }
       continue;
     }
-    const pts = g.type === 'Point' ? [g.coordinates] : g.type === 'Polygon' ? g.coordinates[0]
-      : g.type === 'LineString' ? g.coordinates : [];
-    if (!pts.length) continue;
-    if (kind === 'classic-cones') {
-      const fwd = props.direction === 'forward';
-      const layer = fwd ? out.forward : out.backward;
-      const apex = fwd ? start : end;
-      const ring = pts.map(p => at(p, fwd ? b.alt : a.alt));
-      const color: Color = fwd ? [219, 99, 31, 185] : [116, 71, 212, 180];
-      paint(layer, ring, color);
-      for (let i = 1; i < ring.length; i++) {
-        layer.faces.push({ coords: [apex, ring[i-1], ring[i]], color: [...color.slice(0, 3), 24] as Color });
-        if (i % 16 === 0) paint(layer, [apex, ring[i]], color);
-      }
-    } else if (kind === 'classic-slices') {
-      if (continuous || (single && props._slice !== view.slice)) continue;
-      paint(body, pts.map(p => at(p, z(props.elapsed_sec))), blue, [37, 129, 207, single ? 98 : 30]);
-    } else if (kind === 'classic-ppa' || kind === 'network-pna') {
-      paint(ground, pts.map(p => at(p, 0)), teal, [3, 144, 125, 36]);
-      if (!continuous) continue;
-      const windows = props.windows_sec as VertexWindow[];
-      const lower = pts.map((p, i) => at(p, z(windows[i][0])));
-      const upper = pts.map((p, i) => at(p, z(windows[i][1])));
-      if (pts.length === 1) paint(body, [start, end], teal);
-      else {
-        paint(body, lower, teal);
-        if (result.metrics.min_activity_sec > 0) paint(body, upper, blue);
-        for (let i = 1; i < pts.length; i++) {
-          if (pts.length > 2) {
-            body.faces.push({ coords: [start, lower[i-1], lower[i]], color: low });
-            body.faces.push({ coords: [end, upper[i], upper[i-1]], color: high });
-            if ((i - 1) % 24 === 0) {
-              paint(body, [start, lower[i-1]], [5, 130, 120, 88]);
-              paint(body, [end, upper[i-1]], [43, 84, 182, 88]);
-            }
-          }
-          curtain(body, lower[i-1], lower[i], upper[i], upper[i-1], [30, 148, 182, 56]);
-        }
-      }
+    if (kind === 'network-pna' && g.type === 'Point') {
+      paint(ground, [at(g.coordinates, 0)], teal);
+      if (continuous) paint(body, [start, end], teal);
     }
   }
-  if (network && (!continuous || envelope)) {
+  if (!continuous || envelope) {
     const sheetStride = single || selection ? 1 : Math.max(1, Math.ceil(nRoads * count / 180000));
     out.limited ||= sheetStride > 1;
     const roadColor: Color = single ? blue : envelope
       ? [0, 119, 127, nRoads > 300 ? 65 : 150] : teal;
     for (let i = 0; i < count; i++) {
       if (single && view.slice !== i) continue;
-      const { lines, points, elapsed } = roadSlice(displayed, i, sheetStride);
+      const windows: SliceWindows = new Map();
+      const { lines, points, elapsed } = roadSlice(displayed, i, sheetStride, windows);
       const height = z(elapsed);
       const sheet = !single && out.roadSummary && nRoads > 1000 ? compactSheet(displayed, lines, cos, span) : lines;
-      for (const line of sheet) paint(body, line.map(p => at(p, height)), roadColor);
-      for (const point of points) paint(body, [at(point, height)], blue);
+      const sliceTimeMs = Math.round(a.timestamp + elapsed * 1000);
+      // Overview lines merged from multiple roads retain the slice time only.
+      for (const line of sheet) body.paths.push({
+        coords: line.map(p => at(p, height)), color: roadColor, sliceTimeMs, roadWindow: windows.get(line),
+      });
+      for (const point of points) body.points.push({
+        coords: [at(point, height)], color: blue, sliceTimeMs, roadWindow: windows.get(point),
+      });
     }
   }
   return out;

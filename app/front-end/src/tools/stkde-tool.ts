@@ -130,7 +130,7 @@ export class STKDETool implements SimpleTool {
         key: 'userIdField',
         type: 'field',
         label: 'User ID Column',
-        note: 'Only for multi-user trajectory data',
+        note: 'Choose a column to map all IDs or focus on one.',
         description: 'Optional. Column identifying each user. Required to enable "Align User Start Times".',
         defaultValue: '',
         group: 'Trajectory & time alignment'

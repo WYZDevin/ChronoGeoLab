@@ -69,7 +69,7 @@ export function CubeExposureReport({ report }: { report: DynamicExposure }) {
         </dl>
       )}
       <Button type="button" variant="outline" size="sm" onClick={() => downloadExposure(report)}>
-        <Download /> Exposure CSV · all people
+        <Download /> Exposure CSV{report.people.length > 1 && ' · all people'}
       </Button>
     </section>
   );

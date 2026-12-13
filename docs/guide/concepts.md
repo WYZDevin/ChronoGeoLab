@@ -27,15 +27,13 @@ work, a school, or a shop.
 Given two timed anchor points, such as *"I was here at 9:00 and there at
 10:00"*, a **space-time prism** describes where the subject could have gone in
 between. The result depends on the time budget and the maximum travel speed.
-Its 2D footprint on the ground is the **Potential Path Area (PPA)**.
+In ChronoGeoLab, **Network + Hull** snaps the two anchors to the nearest usable
+roads at zero time cost. Its ground projection is the **potential network
+area (PNA)**, the portions of the road network reachable within the time
+and activity constraints. A convex hull around each road slice helps show how
+reachability changes with time. It can span inaccessible ground between roads.
+See [Prism Explorer](/tools/space-time-prism).
 
-In [Prism Explorer](/tools/space-time-prism), **Classic** gives the elliptical
-PPA for free movement at a fixed maximum speed. **Network-based** restricts
-travel to roads, so its ground projection is the reachable part of the
-network (PNA). **Network + Hull** starts and ends on the nearest usable roads
-with no access time. Its 3D shell helps visualize the road slices and can
-enclose unreachable locations. **Original** retains the road and H3 dwell-time
-visualization.
 A trajectory records one observed path through time. A prism describes all
 locations and times allowed by the assumptions.
 

@@ -77,6 +77,9 @@ const WorkflowHistoryPanel: React.FC = () => {
                                 <ToolIcon id={entry.toolId} className="size-4 shrink-0 text-primary" />
                                 <div className="min-w-0 flex-1">
                                     <p className="text-label font-medium">{tool.name}</p>
+                                    {entry.toolOptions.focusId && <p className="truncate text-xs text-body">
+                                        {entry.toolOptions.userIdField} = {entry.toolOptions.focusId}
+                                    </p>}
                                     <p className="truncate text-xs text-muted-foreground">{source?.name ?? 'Dataset missing'} · {formatTimestamp(entry.timestamp)}</p>
                                     {!available && <p className="text-xs text-warning">{mode === 'backend' ? 'Server' : 'Browser'} execution unavailable</p>}
                                 </div>

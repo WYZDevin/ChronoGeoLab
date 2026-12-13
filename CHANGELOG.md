@@ -2,6 +2,16 @@
 
 All notable user-facing changes to ChronoGeoLab are documented here.
 
+## 1.1.0-beta.1 — 2026-12-13
+
+- Added a Windows x64 installer and portable ZIP, plus separate macOS 15+ disk
+  images for Apple silicon and Intel. See the [desktop notes](desktop/RELEASE.md).
+- Added single-ID selection alongside group visualizations and a downloadable
+  Python example for comparing groups from quality and exposure reports.
+- Added project backup and restore, PNG exports and interactive HTML maps.
+- Updated the prism explorer to use two timed anchors and a road network.
+  Legacy classic and PASTA configurations must be recreated.
+
 ## 1.0.1 — 2026-07-22
 
 ### Fixed

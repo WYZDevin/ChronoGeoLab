@@ -9,11 +9,12 @@ import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { ToolIcon } from './tool-icon';
 import { PresetLibrary } from '../analysis-presets/preset-library';
+import { GroupAnalysisGuide } from '../group-analysis-guide';
 
 const summaries: Record<string, string> = {
   'time-geography': 'Trace movement over time and identify stays along each path.',
   stkde: 'Find concentrations of activity across space and time.',
-  'space-time-cube': 'Compare counts or exposure across grid cells and time slices.',
+  'space-time-cube': 'Compare counts, person-minutes, individuals or exposure across space and time.',
 };
 
 export default function ToolSelector({ onUpload, onSettings, checking }: {
@@ -97,6 +98,7 @@ export default function ToolSelector({ onUpload, onSettings, checking }: {
           {remaining.length > 0 && <h3 className="bg-sidebar px-4 py-2 text-xs font-semibold">Other tools</h3>}
         </>}
         {remaining.length > 0 && <div className="divide-y border-b">{remaining.map(row)}</div>}
+        {!search && category === 'all' && <GroupAnalysisGuide />}
         {!filtered.length && (
           <div className="px-4 py-6 text-center">
             <p role="status" className="text-muted-foreground">No tools match your search.</p>

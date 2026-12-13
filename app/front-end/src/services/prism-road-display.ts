@@ -29,11 +29,11 @@ function selectRoads(result: PrismResult, detail: RoadDetail): Selection {
   if (detail === 'all' || (detail === 'auto' && total <= target)) return full;
 
   // Slack is maximal everywhere along a fastest A–B path. Keep those roads,
-  // access links and short approaches at either anchor regardless of class.
+  // and short approaches at either anchor regardless of class.
   const detour = (w: RoadWindow) =>
     metrics.max_activity_sec - Math.min(w[1] - w[0], w[3] - w[2]);
   const tier = (w: RoadWindow, rank: number) =>
-    w[4] < 0 || detour(w) <= 1e-6 || Math.min(w[0], w[2]) <= 10 ||
+    detour(w) <= 1e-6 || Math.min(w[0], w[2]) <= 10 ||
       metrics.total_budget_sec - Math.max(w[1], w[3]) <= 10 ? 0 : rank;
 
   const counts = new Uint32Array(7);

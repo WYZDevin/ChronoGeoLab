@@ -230,3 +230,45 @@ test('previews missing time, maps person-minutes and switches to distinct people
   await page.getByRole('button', { name: 'Overwrite previous map' }).click();
   await expect.poll(colorFields).toEqual(['unique_individuals', 'unique_individuals']);
 });
+
+test('one ID scopes quality, both exposure requests and history without modifying the source', async ({ page }) => {
+  await configureCube(page, 'dynamic');
+  const sent: { options: Record<string, unknown>; data: GeoJSON.FeatureCollection }[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().endsWith('/space-time-cube/execute')) sent.push(r.postDataJSON());
+  });
+  await page.locator('#option-cubeMeasure').selectOption('dynamic_exposure');
+  await page.locator('#option-userIdField').selectOption('person');
+  const all = page.getByRole('radio', { name: 'All IDs' });
+  await expect(all).toBeChecked();
+  await page.getByRole('radio', { name: 'One ID' }).check();
+  const run = page.getByRole('button', { name: 'Run Analysis' });
+  const preview = page.getByRole('button', { name: 'Preview quality index' });
+  await expect(run).toBeDisabled();
+  await expect(preview).toBeDisabled();
+  const picker = page.getByLabel('Person or trajectory ID', { exact: true });
+  await picker.selectOption('A');
+  await preview.click();
+  await expect(page.getByLabel('Trajectory quality report')).toBeVisible();
+  await picker.selectOption('B');
+  await expect(page.getByLabel('Trajectory quality report')).toBeHidden();
+  await picker.selectOption('A');
+  await run.click();
+  await expect(page.getByText('Selected ID · person = A')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Dynamic exposure results' })).toBeVisible();
+  await page.getByRole('button', { name: 'Workflow History (1)' }).click();
+  await page.getByRole('button', { name: 'Rerun' }).click();
+  await page.getByRole('button', { name: 'Append to existing map' }).click();
+  await expect(page.getByRole('button', { name: 'Workflow History (2)' })).toBeVisible();
+  expect(sent).toHaveLength(5);
+  for (const body of sent) {
+    expect(body.options).not.toHaveProperty('focusId');
+    expect(body.data.features.map(f => f.properties?.person)).toEqual(['A', 'A', 'A']);
+  }
+  await page.getByRole('button', { name: 'Edit settings' }).click();
+  await expect(picker).toHaveValue('A');
+  await all.check();
+  await preview.click();
+  await expect(page.getByLabel('Trajectory quality report')).toBeVisible();
+  expect(sent.at(-1)?.data.features).toHaveLength(5);
+});

@@ -4,6 +4,7 @@
  */
 
 import { FeatureCollection } from '../interfaces/data-interfaces';
+import { captureCanvas, downloadMapFile } from './map-export-utils';
 import type { LayerConfig } from './visualization-service-enhanced';
 
 /**
@@ -55,16 +56,12 @@ export const exportLayerConfig = (
   URL.revokeObjectURL(url);
 };
 
-/**
- * Export map as image (requires canvas element)
- * Note: This is a simplified version. Full implementation would require
- * capturing the map canvas directly, which may require additional
- * deck.gl API calls
- */
+/** Encode and download a rendered map canvas. */
 export const exportMapAsImage = async (
   canvasElement?: HTMLCanvasElement,
   filename?: string,
-  format: 'png' | 'jpeg' = 'png'
+  format: 'png' | 'jpeg' = 'png',
+  signal?: AbortSignal,
 ): Promise<void> => {
   // Try to find map canvas if not provided
   const canvas = canvasElement || document.querySelector('canvas.mapboxgl-canvas') as HTMLCanvasElement;
@@ -73,27 +70,9 @@ export const exportMapAsImage = async (
     throw new Error('Canvas element not found. Make sure the map is rendered.');
   }
 
-  return new Promise((resolve, reject) => {
-    try {
-      canvas.toBlob((blob) => {
-        if (!blob) {
-          reject(new Error('Failed to create image blob'));
-          return;
-        }
-
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename || `map-${new Date().toISOString().slice(0, 10)}.${format}`;
-        a.click();
-
-        URL.revokeObjectURL(url);
-        resolve();
-      }, `image/${format}`);
-    } catch (error) {
-      reject(error);
-    }
-  });
+  const blob = await captureCanvas(canvas, `image/${format}`);
+  signal?.throwIfAborted();
+  downloadMapFile(blob, filename || `map-${new Date().toISOString().slice(0, 10)}.${format}`);
 };
 
 /**

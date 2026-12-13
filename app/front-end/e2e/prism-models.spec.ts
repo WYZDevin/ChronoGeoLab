@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { WebMercatorViewport } from '@deck.gl/core';
 import { expect, test, type Page } from '@playwright/test';
 import type store from '../src/stores/store';
@@ -21,7 +22,7 @@ async function exportResult(page: Page) {
   return JSON.parse(await readFile(await (await download).path(), 'utf8'));
 }
 
-test('Classic and both road models share anchors and export full time windows', async ({ page }) => {
+test('the fused prism builds directly, displays road endpoint times and exports the complete analysis', async ({ page, browser }, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', msg => { if (msg.type() === 'error' && msg.text().includes('deck:')) errors.push(msg.text()); });
@@ -39,54 +40,36 @@ test('Classic and both road models share anchors and export full time windows', 
     }
   }, [a, b]);
   await page.getByRole('button', { name: 'Build Space-Time Prism' }).click();
-  await expect(page.getByRole('button', { name: 'Classic', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByLabel('Maximum speed').selectOption('custom');
+  await expect(page.getByRole('button', { name: /^(Classic|Original|Network-based|Network \+ Hull)$/ })).toHaveCount(0);
+  await page.getByLabel('Travel mode').selectOption('custom');
   await page.getByLabel('Custom speed (km/h)').fill('3.6');
   await page.getByLabel('Time slices', { exact: true }).fill('7');
-  const build = page.getByRole('button', { name: 'Start Building' });
-  await build.click();
-  const panel = page.getByRole('region', { name: 'Prism result' });
-  await expect(panel.getByText('Classic prism', { exact: true })).toBeVisible();
-  const anchors = panel.getByLabel('Anchor Points (A/B)');
-  const marker = page.getByRole('img', { name: 'Anchor A on map' });
-  await anchors.uncheck();
-  await expect(marker).toHaveCount(0);
-  await anchors.check();
-  await expect(marker).toBeVisible();
-  await panel.getByLabel('Forward cone').check();
-  await panel.getByLabel('Backward cone').check();
-  await panel.getByLabel('Focused 3D view').check();
-  await panel.getByLabel('Display').selectOption('slices');
-  await panel.getByLabel('Display').selectOption('single');
-  await panel.getByRole('button', { name: 'Play slices' }).click();
-  await expect(panel.getByLabel('Slice time')).toHaveValue('4');
-  await panel.getByRole('button', { name: 'Pause slices' }).click();
-  const classic = await exportResult(page);
-  expect(classic.summary.prism_model).toBe('classic');
-  expect(classic.summary.area_m2).toBeGreaterThan(210000);
-  expect(classic.features.filter((f: GeoJSON.Feature) => f.properties?._dataset_type === 'classic-slices')).toHaveLength(7);
-  await page.getByRole('button', { name: 'Network-based', exact: true }).click();
-  await expect(panel).toHaveCount(0);
-  await expect(page.getByLabel('Custom speed (km/h)')).toHaveValue('3.6');
   await page.getByLabel('Road network GeoJSON').setInputFiles({
     name: 'junction.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(roads)),
   });
   await expect(page.getByText('junction.geojson')).toBeVisible();
   await page.getByLabel('Min. activity (min)').fill('2');
-  await build.click();
-  await expect(panel.getByText('Network-based prism', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Start Building' }).click();
+  const panel = page.getByRole('region', { name: 'Prism result' });
+  await expect(panel.getByRole('heading', { name: 'Network + Hull prism' })).toBeVisible();
+  const anchors = panel.getByLabel('Anchor Points (A/B)');
+  const marker = page.getByRole('img', { name: 'Anchor A on map' });
   await expect(panel.getByText('0.44 km')).toBeVisible();
   await anchors.uncheck();
   await expect(marker).toHaveCount(0);
   await anchors.check();
   await expect(marker).toBeVisible();
-  await panel.getByLabel('Display').selectOption('single');
+  await panel.getByLabel('Display').selectOption('slices');
   const network = await exportResult(page);
   expect(network.summary.network_length_m).toBeCloseTo(440, 5);
   expect(network.summary.shortest_path_sec).toBeCloseTo(400, 5);
   expect(network.features.find((f: GeoJSON.Feature) => f.properties?.edge_id === 2).properties.latest_end_sec).toBeCloseTo(360, 5);
   expect(network.features.filter((f: GeoJSON.Feature) => f.properties?._dataset_type === 'network-slices')).toHaveLength(7);
-  await panel.getByRole('checkbox', { name: 'Network-based STP', exact: true }).uncheck();
+  const envelope = panel.getByLabel('3D convex hull');
+  await expect(envelope).toBeChecked();
+  await envelope.uncheck();
+  const roadLayer = panel.getByLabel('Reachable roads (3D)');
+  await roadLayer.uncheck();
   const road = network.features.find((f: GeoJSON.Feature) => f.properties?.edge_id === 0);
   const [first, last] = road.geometry.coordinates;
   const canvas = (await page.locator('#deckgl-overlay').boundingBox())!;
@@ -107,20 +90,36 @@ test('Classic and both road models share anchors and export full time windows', 
     }
     await expect(row.getByRole('cell', { name: road.properties[`dwell_${suffix}_sec`].toFixed(2) + ' s', exact: true })).toBeVisible();
   }
-  await page.getByRole('button', { name: 'Network + Hull', exact: true }).click();
-  await expect(panel).toHaveCount(0);
-  await expect(page.getByText('junction.geojson')).toBeVisible();
-  await expect(page.getByLabel('Min. activity (min)')).toHaveValue('2');
-  await build.click();
-  await expect(panel.getByRole('heading', { name: 'Network + Hull prism' })).toBeVisible();
-  await expect(panel.getByText('0.44 km')).toBeVisible();
-  await expect(panel.getByText('Access time')).toHaveCount(0);
-  const envelope = panel.getByLabel('3D convex hull');
-  await expect(envelope).toBeChecked();
-  await anchors.uncheck();
-  await expect(marker).toHaveCount(0);
-  await anchors.check();
-  await expect(marker).toBeVisible();
+  await test.step('Inspect the same road in the offline HTML', async () => {
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export HTML' }).click();
+    const filename = testInfo.outputPath('roads.html');
+    await (await download).saveAs(filename);
+    const offline = await browser.newContext({ offline: true });
+    try {
+      const reader = await offline.newPage();
+      await reader.goto(pathToFileURL(filename).href);
+      const legend = reader.getByRole('region', { name: 'Map legend' });
+      await expect(legend.getByRole('checkbox', { name: 'Reachable roads (3D)' })).not.toBeChecked();
+      const ground = legend.getByRole('checkbox', { name: 'Reachable network · PNA' });
+      await expect(ground).toBeChecked();
+      const map = (await reader.getByRole('region', { name: 'Map', exact: true }).boundingBox())!;
+      const [px, py] = new WebMercatorViewport({ ...view, width: map.width, height: map.height })
+        .project([(first[0] + last[0]) / 2, (first[1] + last[1]) / 2, 0]);
+      await reader.mouse.move(map.x + px, map.y + py);
+      const table = reader.getByRole('tooltip').getByRole('table', { name: /Road segment 0\b/ });
+      await expect(table).toBeVisible();
+      await expect(table.getByRole('row', { name: /^First/ }).locator('time').first()).toHaveAttribute(
+        'datetime', new Date(Date.UTC(2025, 0, 15, 10) + Math.round(road.properties.earliest_start_sec * 1000)).toISOString());
+      await ground.uncheck();
+      await reader.mouse.move(map.x + px, map.y + py);
+      await expect(reader.getByRole('tooltip')).toHaveCount(0);
+    } finally {
+      await offline.close();
+    }
+  });
+  await roadLayer.check();
+  await envelope.check();
   await panel.getByLabel('Focused 3D view').check();
   await panel.getByLabel('Display').selectOption('single');
   await panel.getByRole('button', { name: 'Play slices' }).click();
@@ -135,9 +134,6 @@ test('Classic and both road models share anchors and export full time windows', 
   expect(combined.features.every((f: GeoJSON.Feature) => f.geometry.type !== 'Polygon')).toBe(true);
   expect(combined.features.filter((f: GeoJSON.Feature) => f.properties?._dataset_type === 'network-pna'))
     .toEqual(network.features.filter((f: GeoJSON.Feature) => f.properties?._dataset_type === 'network-pna'));
-  await page.getByRole('button', { name: 'Original', exact: true }).click();
-  await expect(panel).toHaveCount(0);
-  await expect(page.getByText('Min Activity Time A: 5 min')).toBeVisible();
   await page.getByRole('button', { name: 'Close explorer' }).click();
   await expect(marker).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -159,7 +155,6 @@ test('driving road detail changes the map without rebuilding or losing the side 
     } }));
   }, [a, b]);
   await page.getByRole('button', { name: 'Build Space-Time Prism' }).click();
-  await page.getByRole('button', { name: 'Network + Hull', exact: true }).click();
   await page.getByLabel('Travel mode').selectOption('driving');
   const tagged = { ...roads, features: roads.features.map((f, i) => ({
     ...f, properties: { highway: i ? 'service' : 'primary' },
@@ -207,14 +202,17 @@ test('untimed picks require local times and an infeasible rebuild clears the old
   await expect(slices).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByRole('region', { name: 'Prism result' })).toHaveCount(0);
   await slices.fill('10');
+  await page.getByLabel('Road network GeoJSON').setInputFiles({
+    name: 'junction.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(roads)),
+  });
   await build.click();
   await expect(page.getByRole('region', { name: 'Prism result' })).toBeVisible();
   await expect(page.getByRole('group', { name: 'Anchor A', exact: true })).toContainText('Earlier');
   await page.getByRole('button', { name: 'Edit parameters' }).click();
   await page.getByLabel('Min. activity (min)').fill('9');
   await page.getByRole('button', { name: 'Rebuild Prism' }).click();
-  await expect(page.getByRole('alert')).toContainText('Classic prism infeasible');
+  await expect(page.getByRole('alert')).toContainText('No directed route fits');
   await expect(page.getByRole('region', { name: 'Prism result' })).toHaveCount(0);
-  await expect(page.getByText('Ground projection · PPA')).toHaveCount(0);
+  await expect(page.getByText('Reachable network · PNA')).toHaveCount(0);
   await expect(build).toBeEnabled();
 });

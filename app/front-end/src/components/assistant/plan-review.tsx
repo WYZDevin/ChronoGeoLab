@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useAppSelector } from '@/stores/store';
 import { describeDataset } from '@/services/assistant/contracts';
 import type { Context, LocalBindings } from '@/services/assistant/dispatcher';
+import { AnalysisScope } from '@/components/analysis-scope';
 
 interface ReviewProps {
   context: Context;
@@ -125,12 +126,14 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
   const [environmentId, setEnvironmentId] = useState('');
   const [indicator, setIndicator] = useState('');
   const [singlePerson, setSinglePerson] = useState(false);
+  const [focusId, setFocusId] = useState(context.focusId);
   const environment = sources[environmentId];
   const cube = action.toolId === 'space-time-cube' ? action.options : undefined;
   const presence = !!cube?.cubeMeasure && cube.cubeMeasure !== 'point_count';
   const dynamic = cube?.cubeMeasure === 'dynamic_exposure';
   const { fields } = context;
   const { options: o } = action;
+  const idColumn = fields.find(f => f.ref === o.userIdField)?.name;
   const trajectory = action.toolId === TRAJECTORY ? action : null;
   const tool = context.tools.find(tool => tool.id === action.toolId);
   function patchDisplay(changes: Partial<Pick<Options, 'userIdField' | 'alignUserTime' | 'showAxes' | 'timeBreaks'>>) {
@@ -143,6 +146,7 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
   let invalid = '';
   try {
     validateAction(action, fields);
+    if (focusId === '') invalid = 'Choose one ID or switch to all IDs.';
     if (presence && !o.userIdField && !singlePerson) invalid = 'Choose a grouping field or confirm a single person.';
     if (dynamic && (!environment || !indicator)) invalid = 'Choose the environmental data and indicator locally.';
   } catch (e) {
@@ -162,8 +166,13 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
           <Field label="Timestamp" fields={fields} empty="Select a column" value={action.attributes.time}
             onChange={time => onChange({ ...action, attributes: { time } })} />
           <Field label="Group by" fields={fields} empty="One trajectory" value={o.userIdField}
-            onChange={userIdField => patchDisplay({ userIdField, alignUserTime: !!userIdField && o.alignUserTime })} />
+            onChange={userIdField => {
+              setFocusId(undefined);
+              patchDisplay({ userIdField, alignUserTime: !!userIdField && o.alignUserTime });
+            }} />
         </div>
+        {context.source && idColumn && <AnalysisScope source={context.source} field={idColumn}
+          value={focusId} onChange={setFocusId} />}
         {action.toolId === 'space-time-cube' && <div className="space-y-2">
           <label className="block">Cube measure
             <select className={input} value={action.options.cubeMeasure ?? 'point_count'} onChange={e =>
@@ -271,7 +280,7 @@ export function PlanReview({ context, action, previous, busy, onChange, onRun, o
         </p>
         {invalid && <p role="alert" className="text-sm text-warning">{invalid}</p>}
         <div className="flex gap-2">
-          <Button disabled={!!invalid || busy} onClick={() => onRun({ ...(dynamic ? { environment, indicator } : {}), singlePerson: presence && !o.userIdField && singlePerson })}>
+          <Button disabled={!!invalid || busy} onClick={() => onRun({ focusId, ...(dynamic ? { environment, indicator } : {}), singlePerson: presence && !o.userIdField && singlePerson })}>
             <Play size={14} className="mr-2" /> Run analysis
           </Button>
           <Button variant="ghost" onClick={onDiscard}>Discard plan</Button>

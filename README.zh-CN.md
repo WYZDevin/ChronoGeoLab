@@ -31,12 +31,14 @@ ChronoGeoLab 将原始移动数据（**CSV** 或 **GeoJSON** 格式的 GPS 轨�
 应用由本地 React 界面和 Python 分析服务组成。当前版本的所有分析工具都需要后端；
 推荐的 Docker 方式可用一条命令同时启动两个服务。
 
+在轨迹、时空核密度和时空立方体中选好 ID 列后，可保留 **All IDs** 查看全体，或选 **One ID** 分析一个人。原有多人地图、统计和报告均可继续使用。工具列表的 **Group analysis in Python** 提供[分组统计示例](app/front-end/public/examples/group_analysis.py)，下载后用 Python 3.10 及以上版本读取质量或暴露 CSV，无需安装其他包。批量计算可用 [Python 接口](docs/guide/python-mcp.md)。
+
 ## 功能特性
 
 | 工具 | 展示内容 |
 |------|---------|
 | **3D 轨迹（3D Trajectory）** | 将个体路径绘制为 3D 带状图——地图平面表示空间，垂直轴表示时间。 |
-| **时空棱柱（Space‑Time Prism）** | 在给定出行速度和时间预算下，个体在两个已知停留点之间*可能*到达的全部范围——经典的时间地理学"棱柱"。 |
+| **时空棱柱（Space‑Time Prism）** | 两个带时间的锚点之间可达的路段、端点可停留秒数和路网切片的三维凸包。 |
 | **时空核密度估计（STKDE）** | 通过时空核密度估计，同时揭示空间*和*时间维度上的活动热点。 |
 | **时空立方体（Space‑Time Cube）** | 在三维时空网格中查看轨迹点数、累计人分钟和去重人数，或沿每个人的轨迹[测算动态环境暴露](docs/tools/space-time-cube.md#measure-dynamic-exposure)。 |
 
@@ -78,10 +80,11 @@ docker compose down
    经度、纬度、高程和时间列，无需手动映射字段。
 2. **可视化路径。** 选择 **3D Trajectory** 并运行——这一天的路线会升起为
    一条可环绕、平移和缩放的 3D 带状轨迹。
-3. **构建时空棱柱。** 选好起止锚点后，可用 **Classic** 查看自由移动范围，
-   或用 **Network-based** 分析有向路网。**Network + Hull** 将锚点吸附到道路上，
-   不扣接入时间，并用半透明凸包展示路网切片。驾车和公交视图可通过 **Road detail**
-   隐藏支路，计算和导出保留完整可达路网。下图使用 **Original** 模式。
+3. **构建时空棱柱。** 选好两个带时间的锚点，选择出行方式，点击 **Start Building**。
+   **Network + Hull** 将锚点吸附到道路上，并用三维凸包展示各时刻的可达路段。
+   悬停在道路上可查看两端的时间窗，点击 **Export prism GeoJSON** 可导出计算结果。
+4. **分享地图。** 点击地图右上角的 **Export HTML**。双击下载的文件，在左下角的 **Legend**（图例）中勾选要显示的图层。将鼠标移到轨迹、地点或道路上即可查看属性，也可以离线浏览完整数据表。
+5. **导出高清图片。** 在工作台或导出的 HTML 地图中点击 **Export PNG**，选择长边 2048 或 4096 像素及是否包含图例。图片保留当前视角、可见图层、比例尺和底图署名，可直接插入报告或幻灯片。
 
 <div align="center">
 <img src="docs/public/getting-started/visualized-trajectory.png" alt="可视化后的 3D 轨迹" width="49%">
@@ -125,13 +128,12 @@ Overpass 服务查询所选区域。个人示例轨迹包含精确的真实坐�
 
 在 Python 中调用 [`compute_pna`](docs/tools/space-time-prism.md#compute-the-potential-network-area-in-python) 可直接获取可达路段和端点时间窗。需要锚点和时间切片时，可调用 [`compute_stp`](docs/tools/space-time-prism.md#compute-a-prism-directly-in-python) 计算路网时空棱柱。[PNA 示例](python/examples/compute_pna.py) 和 [STP 示例](python/examples/compute_stp.py) 使用同一份本地路网，均可离线运行，无需启动服务。
 
-通过 [Python、Jupyter 或本地 MCP](docs/guide/python-mcp.md) 调用轨迹与停留分析、时空核密度、时空立方体和时空棱柱。支持轨迹质量评估、动态暴露测算、批量比较和交互地图导出。可直接打开[示例 Notebook](python/examples/quickstart.ipynb) 使用合成数据试跑。
+通过 [Python、Jupyter 或本地 MCP](docs/guide/python-mcp.md) 调用轨迹与停留分析、时空核密度、时空立方体和时空棱柱。支持轨迹质量评估、动态暴露测算、批量比较和交互地图导出。可直接打开[示例 Notebook](python/examples/quickstart.ipynb) 使用合成数据试跑。直接调用 HTTP 接口的客户端也可使用 [OpenAPI](docs/reference/api.md#calling-analyses-from-ai-clients)。
 
-## Windows 桌面试用包
+## Windows 和 macOS 桌面 Beta
 
-新增 pywebview + PyInstaller 桌面构建配置，支持将界面和 Python 分析服务一起打包，
-接收方无需安装 Python、Node.js 或 Docker。Windows 构建命令、WebView2 要求及
-验收步骤见 [桌面打包指南](desktop/README.md)。目前采用便携文件夹包，Windows 图形界面仍需实机验证。
+[下载 v1.1.0-beta.1](https://github.com/WYZDevin/ChronoGeoLab/releases/tag/v1.1.0-beta.1)。Windows x64 可选择安装程序或便携 ZIP，macOS 15 及以上按 Apple 芯片或 Intel 选择 DMG。
+程序内置分析服务，Windows 需安装 WebView2。Windows 包无发布者签名，Mac 应用未经 Apple 公证。详见[安装与打包指南](desktop/README.md)。
 
 ## 本地运行（开发模式）
 

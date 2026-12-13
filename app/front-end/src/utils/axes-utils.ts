@@ -176,7 +176,8 @@ export function createSharedAxes(
   // Elapsed-time mode (per-user alignment): label as "Day 1…Day n" relative to
   // midnight UTC on each user's first recorded day.
   const elapsedMs = context.elapsedMs ?? [];
-  const maxElapsed = elapsedMs.length > 0 ? Math.max(...elapsedMs) : 0;
+  // A large group map can exceed the engine's argument limit when spread.
+  const maxElapsed = elapsedMs.reduce((high, value) => Math.max(high, value), 0);
 
   if (maxElapsed > 0) {
     const tickLengthX = lineLenX * 0.05;
@@ -212,8 +213,11 @@ export function createSharedAxes(
       properties: { axis_type: 'label', axis_label_text: 'Z (Elapsed)' }
     });
   } else if (timestamps.length > 0) {
-    const minTime = Math.min(...timestamps);
-    const maxTime = Math.max(...timestamps);
+    let minTime = Infinity, maxTime = -Infinity;
+    for (const timestamp of timestamps) {
+      minTime = Math.min(minTime, timestamp);
+      maxTime = Math.max(maxTime, timestamp);
+    }
     const timeSpan = maxTime - minTime;
 
     const isMultiDay = new Date(minTime).toDateString() !== new Date(maxTime).toDateString();

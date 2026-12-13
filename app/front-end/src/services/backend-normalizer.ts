@@ -6,6 +6,7 @@
  * B) Layer config injection (backend doesn't embed layer configs)
  */
 import { cubeColorField, cubeLayerLabel } from '@/tools/space-time-cube-tool';
+import { PRISM_MODEL } from '@/interfaces/prism';
 import { AnalysisResult } from './analysis-engine';
 import { FeatureCollection, GeoJSONFeature } from '@/interfaces/data-interfaces';
 import {
@@ -58,9 +59,7 @@ function normalizeFeatureCollection(
     case 'space-time-cube':
       return normalizeSpaceTimeCube(fc, outputIndex);
     case 'space-time-prism':
-      return normalizeSpaceTimePrism(fc, outputIndex);
-    case 'pasta':
-      return normalizePasta(fc, outputIndex);
+      return normalizeSpaceTimePrism(fc);
     default:
       throw new Error(`No normalizer for tool: ${toolId}`);
   }
@@ -339,285 +338,31 @@ function _normalizeStcGround(fc: any): FeatureCollection {
 // Space-Time Prism
 // ---------------------------------------------------------------------------
 
-function normalizeSpaceTimePrism(fc: any, outputIndex: number): FeatureCollection {
-  // Backend may return either explanatory prism outputs or PASTA outputs.
-  const features: GeoJSONFeature[] = fc.features.map((f: any) => {
+function normalizeSpaceTimePrism(fc: FeatureCollection): FeatureCollection {
+  const features = fc.features.map(f => {
     const props = { ...f.properties };
-
-    // Remap backend height field
     if (BACKEND_HEIGHT_FIELD in props) {
       props[PROCESSED_HEIGHT_FIELD] = props[BACKEND_HEIGHT_FIELD];
       delete props[BACKEND_HEIGHT_FIELD];
     }
-    if (props._time_progress != null && props[PROCESSED_TIME_FIELD] == null) {
-      props[PROCESSED_TIME_FIELD] = props._time_progress;
-    }
-    if (props.z == null && f.geometry?.type === 'Polygon') {
-      const firstCoord = f.geometry.coordinates?.[0]?.[0];
-      if (Array.isArray(firstCoord) && firstCoord.length >= 3) {
-        props.z = firstCoord[2];
+    if (props._time_progress != null) props[PROCESSED_TIME_FIELD] ??= props._time_progress;
+    if (props._dataset_type === 'network-pna') {
+      const geometry = f.geometry;
+      const count = geometry.type === 'Point' ? 1 :
+        geometry.type === 'MultiLineString' ? geometry.coordinates.length : 0;
+      if (!count || !Array.isArray(props.windows_sec) || props.windows_sec.length !== count) {
+        throw new Error('Prism geometry does not match its time windows.');
       }
-    } else if (props.z == null && f.geometry?.type === 'MultiPolygon') {
-      const firstCoord = f.geometry.coordinates?.[0]?.[0]?.[0];
-      if (Array.isArray(firstCoord) && firstCoord.length >= 3) {
-        props.z = firstCoord[2];
+      if (props.road_tiers != null && (!Array.isArray(props.road_tiers) || props.road_tiers.length !== count)) {
+        throw new Error('Prism geometry does not match its road tiers.');
       }
+    } else if (props._dataset_type !== 'prism-anchors' || props.prism_model !== PRISM_MODEL) {
+      throw new Error('Expected Network + Hull road or anchor features.');
     }
-
-    const dsType = props._dataset_type ?? (
-      outputIndex === 0 ? 'space-time-prism' :
-      outputIndex === 1 ? 'potential-path-area' : 'prism-anchors'
-    );
-    props._dataset_type = dsType;
-
-    // Analytical prism geometry is consumed by the dedicated prism renderer.
-    // Preserve parallel time-window arrays, without adding legacy layer metadata.
-    if (props.prism_model || dsType.startsWith('classic-') || dsType === 'network-pna') {
-      if ((dsType === 'network-pna' || dsType === 'classic-ppa') && !Array.isArray(props.windows_sec)) {
-        throw new Error('Prism response is missing time windows.');
-      }
-      if (dsType === 'network-pna' || dsType === 'classic-ppa') {
-        const { type, coordinates } = f.geometry;
-        const count = type === 'Point' ? 1 : type === 'Polygon' ? coordinates[0].length : coordinates.length;
-        if (props.windows_sec.length !== count) {
-          throw new Error('Prism geometry does not match its time windows.');
-        }
-        if (props.road_tiers != null && (!Array.isArray(props.road_tiers) || props.road_tiers.length !== count)) {
-          throw new Error('Prism geometry does not match its road tiers.');
-        }
-      }
-      return { type: 'Feature' as const, geometry: f.geometry, properties: props };
-    }
-    // Inject layer configs based on dataset type
-    if (dsType === 'pasta-aggregate-surface') {
-      props._layer_config = {
-        type: 'geojson',
-        config: {
-          dataId: 'pasta-aggregate-surface',
-          label: 'PASTA Potential Dwell Time',
-          isVisible: true,
-          color: [20, 126, 126],
-          colorRange: {
-            name: 'Yellow-Red',
-            type: 'sequential',
-            category: 'Uber',
-            colors: ['#FFF5EB', '#FDD49E', '#FDBB84', '#FC8D59', '#E34A33', '#B30000'],
-          },
-          visConfig: {
-            opacity: 0.75,
-            stroked: true,
-            filled: true,
-            enable3d: true,
-            wireframe: false,
-            fixedHeight: false,
-            elevationScale: 1,
-            thickness: 0.5,
-          },
-          heightField: { name: PROCESSED_HEIGHT_FIELD, type: 'float' },
-          colorField: { name: 'dwell_minutes', type: 'real' },
-        },
-      };
-    } else if (dsType === 'pasta-voxels') {
-      props._layer_config = {
-        type: 'geojson',
-        config: {
-          dataId: 'pasta-voxels',
-          label: 'PASTA Dwell-Time Voxels',
-          isVisible: true,
-          color: [255, 196, 77],
-          visConfig: {
-            opacity: 0.45,
-            stroked: false,
-            filled: true,
-            enable3d: true,
-            wireframe: false,
-            fixedHeight: true,
-            elevationScale: 1,
-          },
-          heightField: { name: PROCESSED_HEIGHT_FIELD, type: 'float' },
-        },
-      };
-    } else if (dsType === 'pasta-anchor-windows') {
-      props._layer_config = {
-        type: 'point',
-        config: {
-          dataId: 'pasta-anchor-windows',
-          label: 'PASTA Anchor Windows',
-          isVisible: true,
-          color: [220, 50, 50],
-          visConfig: {
-            opacity: 0.9,
-            radius: 20,
-            filled: true,
-            stroked: true,
-          },
-        },
-      };
-    } else if (dsType === 'space-time-prism') {
-      props._layer_config = {
-        type: 'geojson',
-        config: {
-          dataId: 'space-time-prism',
-          label: 'Space-Time Prism',
-          isVisible: true,
-          color: [88, 166, 255],
-          visConfig: {
-            opacity: 0.32,
-            stroked: true,
-            filled: true,
-            enable3d: true,
-            wireframe: false,
-            fixedHeight: true,
-            elevationScale: 1,
-            thickness: 0.5,
-          },
-          heightField: { name: PROCESSED_HEIGHT_FIELD, type: 'float' },
-          colorField: PROCESSED_TIME_FIELD,
-        },
-      };
-    } else if (dsType === 'potential-path-area') {
-      props._layer_config = {
-        type: 'geojson',
-        config: {
-          dataId: 'potential-path-area',
-          label: 'Potential Path Area (2D)',
-          isVisible: true,
-          color: [25, 135, 84],
-          visConfig: {
-            opacity: 0.12,
-            stroked: true,
-            filled: true,
-            enable3d: false,
-            thickness: 2,
-          },
-        },
-      };
-    } else if (dsType === 'prism-anchors') {
-      props._layer_config = {
-        type: 'point',
-        config: {
-          dataId: 'prism-anchors',
-          label: 'Anchor Points (A/B)',
-          isVisible: true,
-          color: [255, 100, 100],
-          visConfig: {
-            opacity: 0.9,
-            radius: 55,
-            filled: true,
-            stroked: true,
-          },
-        },
-      };
-    } else if (dsType === 'road-network-minute-buffer') {
-      props._layer_config = {
-        type: 'geojson',
-        config: {
-          dataId: 'road-network-minute-buffer',
-          label: 'Road Network Buffer Slice',
-          isVisible: true,
-          color: [11, 114, 133],
-          visConfig: {
-            opacity: 0.15,
-            stroked: true,
-            filled: true,
-            enable3d: true,
-            wireframe: false,
-            fixedHeight: true,
-            elevationScale: 1,
-            thickness: 0.5,
-          },
-          heightField: { name: PROCESSED_HEIGHT_FIELD, type: 'float' },
-        },
-      };
-    } else if (dsType === 'road-network-minute-segment') {
-      props._layer_config = {
-        type: 'geojson',
-        config: {
-          dataId: 'road-network-minute-segment',
-          label: 'Clipped Road Network',
-          isVisible: true,
-          color: [201, 42, 42],
-          visConfig: {
-            opacity: 0.9,
-            stroked: true,
-            filled: false,
-            enable3d: false,
-            thickness: 2,
-          },
-        },
-      };
-    } else if (dsType === 'ppa-road-network') {
-      // No _layer_config — deck-adapter dispatches this to a LineLayer with
-      // explicit 3D source/target positions extracted from the LineString
-      // coordinates' Z values, so the rendered roads track the per-GPS-point
-      // altitude (z = time_progress × total_height).  Per-segment colour
-      // comes from properties.color_rgba which the backend pre-computes from
-      // dwell_sec_min on the same blue→red ramp used elsewhere in the legend.
-    } else if (dsType === 'ppa-origin-points') {
-      // GPS origin points stacked 3D along the anchor time window.
-      // Sized by reachable PPA road length, colored by mean dwell time.
-      props._layer_config = {
-        type: 'point',
-        config: {
-          dataId: 'ppa-origin-points',
-          label: 'PPA Origin Points',
-          isVisible: true,
-          color: [255, 215, 0],
-          colorRange: {
-            name: 'Dwell Time (min → red)',
-            type: 'sequential',
-            category: 'Uber',
-            colors: ['#2C7BB6', '#ABD9E9', '#FFFFBF', '#FDAE61', '#D7191C'],
-          },
-          visConfig: {
-            opacity: 0.95,
-            radius: 18,
-            filled: true,
-            stroked: true,
-            strokeColor: [255, 255, 255],
-          },
-        },
-        visualChannels: {
-          colorField: { name: 'dwell_sec_mean', type: 'real' },
-          colorScale: 'quantize',
-          sizeField: { name: 'ppa_reachable_length_m', type: 'real' },
-          sizeScale: 'sqrt',
-        },
-      };
-    }
-
-    return { type: 'Feature' as const, geometry: f.geometry, properties: props };
+    return { ...f, properties: props };
   });
-
   return { type: 'FeatureCollection', features };
 }
-
-// ---------------------------------------------------------------------------
-// PASTA
-// ---------------------------------------------------------------------------
-
-function normalizePasta(fc: any, outputIndex: number): FeatureCollection {
-  const features: GeoJSONFeature[] = fc.features.map((f: any) => {
-    const props = { ...f.properties };
-
-    if (BACKEND_HEIGHT_FIELD in props) {
-      props[PROCESSED_HEIGHT_FIELD] = props[BACKEND_HEIGHT_FIELD];
-      delete props[BACKEND_HEIGHT_FIELD];
-    }
-
-    if (!props._dataset_type) {
-      props._dataset_type = outputIndex === 0 ? 'pasta-aggregate-surface' : 'road-network-minute-segment';
-    }
-
-    return { type: 'Feature' as const, geometry: f.geometry, properties: props };
-  });
-
-  return { type: 'FeatureCollection', features };
-}
-
-// ---------------------------------------------------------------------------
-// Generic (buffer, union, intersection)
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Layer Config Factories (matching frontend tool implementations)

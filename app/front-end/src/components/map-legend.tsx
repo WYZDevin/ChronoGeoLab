@@ -8,6 +8,8 @@ import {
 } from '@/stores/research-area-slice';
 import { IconButton } from './ui/icon-button';
 import { Button } from './ui/button';
+import { gradientCss, isColorRange, trajectorySwatch, trajectoryUsers } from '@/utils/legend';
+import { LayerSymbol, RampSummary } from './legend-symbols';
 import { ColorPicker } from './ui/color-picker';
 import { exportAnalysisGeoJSON } from '@/services/export-service';
 import { Eye, EyeOff, ChevronDown, ChevronRight, Diamond, Download, Layers } from 'lucide-react';
@@ -24,9 +26,6 @@ const INLINE_USER_LIMIT = 12;
 // with thousands of trajectories can't flood the DOM. The filter narrows it.
 const MAX_RENDERED_USERS = 200;
 
-const rgbaToCss = (rgba: number[] | undefined, fallback: string): string =>
-  Array.isArray(rgba) ? `rgb(${rgba[0]}, ${rgba[1]}, ${rgba[2]})` : fallback;
-
 // Preset sequential ramps for gradient-colored layers (low → high).
 const COLOR_RAMPS: { name: string; colors: string[] }[] = [
   { name: 'Heat', colors: ['#FFF5EB', '#FDD49E', '#FDBB84', '#FC8D59', '#E34A33', '#B30000'] },
@@ -37,18 +36,12 @@ const COLOR_RAMPS: { name: string; colors: string[] }[] = [
   { name: 'Purple–Orange', colors: ['#542788', '#998EC3', '#D8DAEB', '#FEE0B6', '#F1A340', '#B35806'] },
 ];
 
-const gradientCss = (colors: string[]): string =>
-  `linear-gradient(90deg, ${colors.join(', ')})`;
-
-const isColorRange = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every(c => typeof c === 'string');
-
 const sameRamp = (a: string[], b: string[]): boolean =>
   a.length === b.length && a.every((c, i) => c.toLowerCase() === b[i].toLowerCase());
 
 /**
  * Gradient editor for layers colored by a data field through a color ramp
- * (STKDE 2D density, space-time cube, PASTA surfaces, …). Shows the active
+ * (STKDE 2D density, space-time cube). Shows the active
  * low→high gradient and lets the user pick a preset ramp or reverse it.
  */
 const GradientRampPicker: React.FC<{
@@ -117,16 +110,6 @@ const GradientRampPicker: React.FC<{
   );
 };
 
-// Pick up to n evenly-spaced colors from the list, for the summary swatch.
-function sampleColors(colors: string[], n: number): string[] {
-  if (colors.length <= n) return colors;
-  const out: string[] = [];
-  for (let i = 0; i < n; i++) {
-    out.push(colors[Math.round((i * (colors.length - 1)) / (n - 1))]);
-  }
-  return out;
-}
-
 function LayerRow({ label, visible, onToggle, expanded, onExpand, children, details }: {
   label: string;
   visible: boolean;
@@ -159,18 +142,6 @@ function LayerRow({ label, visible, onToggle, expanded, onExpand, children, deta
   );
 }
 
-function RampSummary({ layer }: { layer: DeckLayerDescriptor }) {
-  const { colorField, colorDomain } = layer.config;
-  if (!Array.isArray(colorDomain) || colorDomain.length !== 2 || !colorDomain.every(Number.isFinite)) return null;
-  const format = (value: number) => value.toLocaleString(undefined, { maximumSignificantDigits: 4 });
-  const field = typeof colorField === 'string' ? colorField.replace(/^_/, '').replace(/_/g, ' ') : 'Range';
-  return (
-    <span className="block text-xs break-words text-muted-foreground tabular-nums">
-      {field} · {format(colorDomain[0])} – {format(colorDomain[1])}
-    </span>
-  );
-}
-
 /**
  * Legend entry for the 3D Trajectory layer when it is split by user.
  *
@@ -187,26 +158,13 @@ const TrajectoryLegendEntry: React.FC<{
 }> = ({ layer, dataset, onToggleVisible, onToggleUser }) => {
   const layerColor = `rgb(${layer.color[0]}, ${layer.color[1]}, ${layer.color[2]})`;
 
-  const users = useMemo(() => {
-    const seen = new Map<string, number[] | undefined>();
-    for (const f of dataset?.data.features ?? []) {
-      const userId = f.properties?._user_id as string | undefined;
-      if (userId === undefined) continue;
-      if (!seen.has(userId)) seen.set(userId, f.properties?.color_rgba as number[] | undefined);
-    }
-    return Array.from(seen, ([id, rgba]) => ({ id, color: rgbaToCss(rgba, layerColor) }));
-  }, [dataset?.data.features, layerColor]);
+  const users = useMemo(() => trajectoryUsers(dataset, layerColor), [dataset, layerColor]);
 
   const many = users.length > INLINE_USER_LIMIT;
   const [expanded, setExpanded] = useState(!many);
   const [query, setQuery] = useState('');
 
-  const swatchStyle = useMemo(() => {
-    const sample = sampleColors(users.map(u => u.color), 6);
-    return sample.length > 1
-      ? { backgroundImage: `linear-gradient(90deg, ${sample.join(', ')})` }
-      : { backgroundColor: sample[0] ?? layerColor };
-  }, [users, layerColor]);
+  const swatchStyle = useMemo(() => trajectorySwatch(users, layerColor), [users, layerColor]);
 
   if (users.length === 0) return null;
 
@@ -358,8 +316,7 @@ export function MapLegend({ compact = false }: { compact?: boolean }) {
                 onExpand={() => setExpandedId(isExpanded ? null : layer.id)}
                 onToggle={() => dispatch(updateLayer({ id: layer.id, changes: { isVisible: !layer.isVisible } }))}
                 details={colorRange && <RampSummary layer={layer} />}>
-                <span className={LINE_TYPES.has(layer.type) ? 'h-1 w-4 rounded-sm' : 'size-3 rounded-sm border border-black/10'}
-                  style={colorRange ? { backgroundImage: gradientCss(colorRange) } : { backgroundColor: rgbaToCss(layer.color, 'transparent') }} />
+                <LayerSymbol layer={layer} dataset={datasets[layer.datasetId]} />
               </LayerRow>
 
               {/* Expanded controls */}

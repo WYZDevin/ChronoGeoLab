@@ -17,6 +17,7 @@ import { BackendProgress } from '../../custom-components/backend-progress';
 import { PrismAnchorRow } from '../../prism-anchor-row';
 import { SavePresetButtons } from '@/components/analysis-presets/preset-controls';
 import { QualityReport } from '@/components/cube-quality';
+import { GroupAnalysisGuide } from '@/components/group-analysis-guide';
 import { CubeExposureReport } from '@/components/cube-exposure-report';
 import { capturePreferences, captureToolPreset } from '@/services/analysis-presets';
 
@@ -117,10 +118,7 @@ const VisualizationStep = () => {
         }
     }, [selectedData, selectedDataSourceId, selectedToolId, executionMode, fieldMapping, toolOptions, sideLength, heightScale, analysisEngine, dispatch, hasExistingData, selectedAnchors, dataSourcesById, activeResearchArea]);
 
-    // For individual prism mode: wait for 2 anchor selections before running.
-    // PASTA mode is schedule-based and should run immediately.
-    const isPrismTool = selectedToolId === 'space-time-prism';
-    const isInteractivePrism = isPrismTool && toolOptions.analysisMode === 'interactive';
+    const isInteractivePrism = selectedToolId === 'space-time-prism';
     const hasAnchorPair = Boolean(anchorA && anchorB);
     const prismReady = !isInteractivePrism || hasAnchorPair;
 
@@ -188,7 +186,7 @@ const VisualizationStep = () => {
         const order: string[] = [];
         const byGroup = new Map<string, { key: string; label: string; value: unknown }[]>();
         Object.entries(toolOptions || {}).forEach(([key, value]) => {
-            if (key.endsWith('Data') || key.startsWith('_')) return;          // internal/payload keys
+            if (key === 'focusId' || key.endsWith('Data') || key.startsWith('_')) return;
             if (value === null || value === undefined) return;
             if (typeof value === 'object') return;
             if (typeof value === 'string' && value.trim() === '') return;     // unset field/text
@@ -238,6 +236,9 @@ const VisualizationStep = () => {
                         <h3 role="status" className="flex items-center gap-2 font-semibold text-success">
                             <CheckCircle2 className="size-4" /> Analysis completed successfully
                         </h3>
+                        {toolOptions.focusId && <p className="break-words text-label font-medium">
+                            Selected ID · {toolOptions.userIdField} = {toolOptions.focusId}
+                        </p>}
                         <dl className="grid grid-cols-2 gap-3">
                             <div>
                                 <dt className="text-xs text-muted-foreground">Features generated</dt>
@@ -270,6 +271,7 @@ const VisualizationStep = () => {
                         <QualityReport report={analysisResult.runMeta.trajectoryQuality} />
                     </section>
                 )}
+                {(analysisResult?.runMeta?.trajectoryQuality?.people.length ?? 0) > 1 && <GroupAnalysisGuide />}
 
                 {mapActionChoice === 'pending' && (
                     <section className="space-y-3 bg-sidebar p-4">

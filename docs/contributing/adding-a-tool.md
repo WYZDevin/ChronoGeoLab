@@ -76,6 +76,8 @@ Then:
 
 1. Register the class in `app/back-end/app/tool_registry.py` →
    `_register_all()`.
+   Add its public request type to `ANALYSIS_INPUTS` in `app/back-end/app/openapi.py`
+   so OpenAPI and MCP clients can discover its arguments and call it by name.
 2. Return output geometries in **EPSG:4326**. The route handler converts
    GeoDataFrames to GeoJSON and builds the response envelope automatically —
    keep `routes.py` untouched.

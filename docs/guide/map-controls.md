@@ -1,6 +1,6 @@
 # Map Controls & Pins
 
-Zoom, compass and pins sit at the upper left of the map. The upper right holds the basemap and perspective controls. Along the bottom, the layer legend and time player share space above the scale and attribution.
+Zoom, compass and pins sit at the upper left of the map. The upper right holds **Export HTML**, **Export PNG**, the basemap and perspective controls. Along the bottom, the layer legend and time player share space above the scale and attribution.
 
 ## Navigation
 
@@ -44,10 +44,10 @@ button is hidden). Turn pin mode off to use the prism again.
 
 ## Time player
 
-Classic, Network-based and Network + Hull have a player in **Prism Explorer**.
+**Prism Explorer** has a dedicated player for the Network + Hull time slices.
 Choose **Display → Single slice** to scrub or play the sampled times.
 
-When a result contains temporal data (3D Trajectory, STKDE, Original prisms or a Space-Time Cube with multiple slices), a player
+When a result contains temporal data (3D Trajectory, STKDE or a Space-Time Cube with multiple slices), a player
 appears at the lower right of the map. It shows the displayed time, range and time zone, or the aligned day and time for aligned trajectories.
 
 - **Play / Pause** — animate through time.
@@ -88,11 +88,28 @@ Choose **Layers** at the lower left to expand or collapse the legend. On a narro
 - Use the row's **chevron** to adjust opacity, color or thickness where supported, or choose **Export GeoJSON**.
 - For grouped trajectories, expand the user list to search by ID or change visibility for an individual path.
 
-### What an export contains
+## Share a map as HTML
 
-Exports are meant for further analysis in ArcGIS, QGIS, or Python
-(GeoPandas) — not for re-creating the 3D scene — so the file differs from
-what is drawn on the map:
+Arrange the camera, layers and time window, then choose **Export HTML** at the upper right of the map. Send the downloaded `.html` file to a colleague. They can open it directly in a browser, including offline.
+
+The file opens at the saved camera angle and time. Drag to pan, scroll to zoom, or right-drag to rotate and tilt. **Reset view** restores the saved camera. The file includes the basemap image visible at export time, so its coverage and resolution are limited to that view.
+
+The **Legend** opens in the lower left with each layer set to its saved visibility. Use its checkboxes to show or hide layers, including the basemap and any research boundary, pins or anchors. Hover over a visible feature to see its attributes. Trajectory segments show their recorded time, prism road segments show the time windows at both endpoints, and elevated road slices show the slice time.
+
+Under **Map data**, select a dataset to browse its feature attributes and geometry. The table includes all records behind the exported layers, including hidden features and records outside the displayed time window. On browsers without WebGL 2, the file displays the saved map image and the full data table.
+
+## Export a high-resolution image
+
+Choose **Export PNG** at the upper right of the studio map. Select the image dimensions, keep or clear **Include legend**, then choose **Download PNG**. The long edge is 4096 pixels by default, with a 2048 pixel option. The other dimension follows the map's aspect ratio.
+
+The PNG preserves the current camera, time frame, visible layers, pins and anchor letters. The scale bar and basemap credits appear in the image. The studio redraws the map at the selected resolution. Satellite detail depends on the source imagery.
+
+In a downloaded interactive HTML map, use its **Legend** and navigation controls to arrange the view, then choose **Export PNG**. This also works offline. Data layers and annotations render at the selected resolution. The embedded basemap retains the coverage and detail captured when the HTML was created.
+
+## What a GeoJSON export contains
+
+GeoJSON exports contain 2D features for analysis in ArcGIS, QGIS or Python
+(GeoPandas).
 
 - **Geometry is flat 2D WGS84.** The map lifts vertices to a synthetic
   *time = altitude* z; the export strips it. Time is exported as attributes
@@ -102,19 +119,15 @@ what is drawn on the map:
   fields (extrusion heights, normalized time fractions, per-feature colors)
   are removed, as are list-valued fields that cannot live in an attribute
   table.
-- Internal names are exported as plain ones, e.g. `_user_id` → `user_id`,
-  `_confidence` → `confidence_level`, `_ppa_total_area_km2` → `ppa_area_km2`.
+- Internal names are exported as plain ones, e.g. `_user_id` → `user_id`
+  and `_confidence` → `confidence_level`.
 - The collection carries `name`, `dataset_type`, `tool`, and `exported_at`
   as top-level members for provenance (readers that don't know them ignore
   them).
 
-**Export prism GeoJSON** in Prism Explorer combines the Classic, Network-based
-or Network + Hull result with its settings and time windows. The visual hull
-is excluded. Other multi-output analyses
-(including the Original prism's roads, dwell surface and anchors)
-export **one file per output**, since each output has its own geometry type
-and attribute schema — mixed collections do not convert cleanly to feature
-classes or GeoDataFrames.
+**Export prism GeoJSON** in Prism Explorer saves all reachable roads, endpoint
+time windows, slices and anchors together with settings, summary and warnings.
+Other multi-output analyses export one file per output geometry and schema.
 
 The full rename table lives in the
 [Tools overview](/tools/#exporting-results), and each tool's algorithm page

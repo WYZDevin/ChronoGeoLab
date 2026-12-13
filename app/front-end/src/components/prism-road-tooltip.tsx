@@ -1,7 +1,7 @@
 import type { RoadWindow } from '@/interfaces/prism';
 import { formatPrismTime, prismDateAndZone } from '@/utils/prism-time';
 
-export function PrismRoadTooltip({ roadWindow, originMs }: { roadWindow: RoadWindow; originMs: number }) {
+export function PrismRoadTooltip({ roadWindow, originMs, sliceTimeMs }: { roadWindow: RoadWindow; originMs: number; sliceTimeMs?: number }) {
   const [firstEarliest, firstLatest, lastEarliest, lastLatest, edgeId] = roadWindow;
   const ends = [
     { label: 'First', earliest: firstEarliest, latest: firstLatest },
@@ -19,6 +19,9 @@ export function PrismRoadTooltip({ roadWindow, originMs }: { roadWindow: RoadWin
       <caption className="pb-2 text-left text-sm font-semibold text-foreground">
         {edgeId < 0 ? 'Anchor access' : `Road segment ${edgeId}`}
         {sharedDate && <span className="block text-xs font-normal text-muted-foreground">{dateAndZone}</span>}
+        {sliceTimeMs != null && <span className="block text-xs font-normal text-muted-foreground">
+          Slice · <time dateTime={new Date(sliceTimeMs).toISOString()}>{formatPrismTime(sliceTimeMs)}</time>
+        </span>}
       </caption>
       <thead className="border-y bg-muted text-muted-foreground">
         <tr className="[&>th]:px-1 [&>th]:py-1 [&>th]:align-bottom [&>th]:font-medium">

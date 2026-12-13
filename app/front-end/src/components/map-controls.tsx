@@ -1,24 +1,45 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { removeDataset, setTrajectoryTimeWindow, setViewState } from '@/stores/map-slice';
 import { setAnimationPlaying, setAnimationProgress, setAnimationSpeed, setAnimationMode, setAnimationLoop } from '@/stores/map-slice';
 import { updateSettings } from '@/stores/settings-slice';
 import { togglePinMode, clearPins } from '@/stores/pin-slice';
 import { closeExplorer } from '@/stores/prism-explorer-slice';
-import { Plus, Minus, Compass, Sun, Moon, Globe, Play, Pause, RotateCcw, Repeat, Layers, AlignStartVertical, MapPin, X } from 'lucide-react';
+import { Plus, Minus, Compass, Sun, Moon, Globe, Play, Pause, RotateCcw, Repeat, Layers, AlignStartVertical, MapPin, X, Download } from 'lucide-react';
 import type { AnimationMode } from '@/interfaces/map-types';
 import { formatAlignedTime } from '@/utils/axes-utils';
 import { getTrajectoryTimeRange } from '@/services/trajectory-time-window';
 import { activeCubeTimeline, cubeSlice } from '@/services/cube-playback';
 import { MapLegend } from './map-legend';
+import { PngExportDialog } from './png-export-dialog';
+import type { MapImageOptions } from '@/services/png-map-export';
 import { IconButton } from './ui/icon-button';
 import { Button } from './ui/button';
 import { TrajectoryTimeWindowControls } from './trajectory-time-window-controls';
 
 const SPEED_OPTIONS = [0.25, 0.5, 1, 2, 4, 8] as const;
 
-export function MapControls({ width }: { width: number }) {
+export function MapControls({ width, height, canExport, onExport, onExportPNG }: {
+  width: number;
+  height: number;
+  canExport: boolean;
+  onExport: () => Promise<void>;
+  onExportPNG: (options: MapImageOptions, signal: AbortSignal) => Promise<void>;
+}) {
   const dispatch = useAppDispatch();
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const downloadMap = async () => {
+    setExporting(true);
+    setExportError('');
+    try {
+      await onExport();
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Could not export the map. Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
   const viewState = useAppSelector(s => s.map.viewState);
   const mapStyle = useAppSelector(s => s.settings.defaultMapStyle);
   const animation = useAppSelector(s => s.map.animation);
@@ -189,9 +210,16 @@ export function MapControls({ width }: { width: number }) {
       </div>}
 
       <div className="absolute top-4 right-4 z-10 flex gap-2">
+        <Button variant="ghost" className="map-surface" onClick={downloadMap} disabled={!canExport || exporting}
+          aria-label="Export HTML" aria-busy={exporting}
+          title="Save the map and complete layer data, including hidden features, as an offline HTML file">
+          <Download />{width >= 680 && (exporting ? 'Exporting…' : 'Export HTML')}
+        </Button>
+        <PngExportDialog width={width} height={height} disabled={!canExport || exporting} onExport={onExportPNG} />
+        {exportError && <p role="alert" className="map-surface absolute top-full right-0 mt-2 max-w-72 p-2 text-xs text-destructive">{exportError}</p>}
         <Button variant="ghost" className="map-surface gap-2 text-label capitalize" onClick={cycleStyle}
           title={`Map style: ${mapStyle}`} aria-label={`Change basemap. Current style: ${mapStyle}`}>
-          {styleIcon}{mapStyle}
+          {styleIcon}{width >= 420 && mapStyle}
         </Button>
         <div className="map-surface flex items-center gap-0.5 p-0.5" role="group" aria-label="Perspective">
           {['2D', '3D'].map(mode => (

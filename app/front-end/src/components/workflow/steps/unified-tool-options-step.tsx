@@ -16,6 +16,7 @@ import { toolRegistry } from '../../../utils/tool-registry';
 import { estimateAutoCellSizeMeters } from '@/data-processors/stkde';
 import { PresetControls } from '@/components/analysis-presets/preset-controls';
 import { QualityPreview } from '@/components/cube-quality';
+import { AnalysisScope } from '@/components/analysis-scope';
 import { cubeMeasureHelp, isPresenceMeasure } from '@/tools/space-time-cube-tool';
 import {
     applyToolPreset, bindPresetFields, capturePreferences, captureToolPreset, defaultToolOptions, preferField,
@@ -34,38 +35,6 @@ import {
     Clock,
     Info,
 } from 'lucide-react';
-
-const PRISM_PASTA_OPTIONS = new Set([
-    'analysisMode',
-    'speedMode',
-    'customSpeed',
-    'personIdField',
-    'activityTypeField',
-    'endTimeField',
-    'modeField',
-    'weightField',
-    'scenarioName',
-    'fixedActivityTypes',
-    'flexibleActivityTypes',
-    'minimumActivityMinutes',
-    'spatialResolutionMeters',
-    'temporalResolutionMinutes',
-    'showVoxels',
-    'maxVoxels',
-    'showAxes',
-    'timeBreaks',
-]);
-
-const PRISM_INTERACTIVE_OPTIONS = new Set([
-    'analysisMode',
-    'prismMode',
-    'speedMode',
-    'customSpeed',
-    'timeSlices',
-    'showPPA',
-    'showAxes',
-    'timeBreaks',
-]);
 
 // Info icon that reveals an option's description on hover/focus. Replaces the
 // old helper-text paragraph so labels stay compact.
@@ -157,6 +126,7 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
     const handleOptionChange = (key: string, value: unknown) => {
         setOptions(prev => ({
             ...prev,
+            ...(key === 'userIdField' ? { focusId: undefined } : {}),
             [key]: value
         }));
     };
@@ -206,6 +176,7 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
     const handleSelectDataSource = (ds: DataSource) => {
         if (ds.id !== selectedDataSourceId) {
             const detected = detectTimeMapping(ds);
+            setOptions(current => ({ ...current, focusId: undefined }));
             if (preferences) {
                 const fields = rawToolOptions.filter(option => !option.sourceDatasetOptionKey);
                 const resolved = bindPresetFields(fields, preferences, options, ds, sources);
@@ -249,9 +220,8 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
         }
 
         const isSpaceTimePrism = selectedToolId === 'space-time-prism';
-        const prismAnalysisMode = options.analysisMode as string | undefined;
-        if (isSpaceTimePrism && prismAnalysisMode === 'interactive' && !selectedAnchors.every(Boolean)) {
-            alert('Select two map anchors before running an individual prism.');
+        if (isSpaceTimePrism && !selectedAnchors.every(Boolean)) {
+            alert('Select two map anchors before running a prism.');
             return;
         }
 
@@ -333,7 +303,7 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                                 {numberErrors[option.key]}
                             </p>
                         )}
-                        {option.key === 'cellSizeMeters' && autoCellSizeMeters != null && (
+                        {option.key === 'cellSizeMeters' && options.focusId === undefined && autoCellSizeMeters != null && (
                             <p className="text-xs text-primary-hover mt-1">
                                 Auto-detect (0) uses ≈ {autoCellSizeMeters >= 10
                                     ? Math.round(autoCellSizeMeters).toLocaleString()
@@ -465,6 +435,11 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                                 </Button>
                             </div>
                         )}
+                        {option.key === 'userIdField' && source && stringValue && dataFields.includes(stringValue) && (
+                            <AnalysisScope source={source} field={stringValue}
+                                value={typeof options.focusId === 'string' ? options.focusId : undefined}
+                                onChange={id => handleOptionChange('focusId', id)} />
+                        )}
                     </div>
                 );
             }
@@ -484,9 +459,7 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
         );
     }
 
-    const prismAnalysisMode = selectedTool.id === 'space-time-prism'
-        ? ((options.analysisMode as string | undefined) ?? 'pasta')
-        : null;
+    const isPrism = selectedTool.id === 'space-time-prism';
     const presence = selectedTool.id === 'space-time-cube' && isPresenceMeasure(options.cubeMeasure);
     const dynamic = presence && options.cubeMeasure === 'dynamic_exposure';
     const exposureError = dynamic && (!sources[String(options.envDataset)] || !options.envField ||
@@ -521,21 +494,13 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
         const label = dep?.label ?? reqKey;
         return dep?.type === 'boolean' ? `Enable "${label}" first` : `Select a ${label} first`;
     };
-    const toolOptions = (selectedTool.id === 'space-time-prism'
-        ? rawToolOptions.filter(option => {
-            const visible = (prismAnalysisMode === 'interactive' ? PRISM_INTERACTIVE_OPTIONS : PRISM_PASTA_OPTIONS).has(option.key);
-            if (!visible) return false;
-            if (option.key === 'customSpeed' && options.speedMode !== 'custom') return false;
-            if (option.key === 'maxVoxels' && options.showVoxels === false) return false;
-            return true;
-        })
-        : rawToolOptions
-    ).filter(visibleWhenSatisfied);
+    const toolOptions = rawToolOptions.filter(visibleWhenSatisfied);
     const effectiveExecutionMode = caps.effectivePolicy === 'hybrid' ? executionMode ?? caps.defaultMode : caps.defaultMode;
 
     const blocked = caps.isDisabled || (effectiveExecutionMode === 'backend' && !caps.canRunBackend);
     const invalidNumber = toolOptions.some(option => !requiresUnmet(option) && numberErrors[option.key]);
-    const needsTime = selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && !mapping.time;
+    const needsTime = selectedTool.attributeMapping?.time != null && !isPrism && !mapping.time;
+    const needsId = options.focusId === '';
     const needsPresetInputs = !!preferences && toolOptions.some(option => {
         if (requiresUnmet(option)) return false;
         const value = options[option.key];
@@ -655,13 +620,13 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
             </Dialog>
 
             {/* Datetime Column Selector — shown when the tool uses time attributes */}
-            {!selectedDataSource && preferences && selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && (
+            {!selectedDataSource && preferences && selectedTool.attributeMapping?.time != null && !isPrism && (
                 <label className="block text-label font-medium">Preferred datetime column
                     <input type="text" value={preferences.time?.name ?? ''} className="field mt-1 w-full"
                         onChange={e => handleFieldMappingChange('time', e.currentTarget.value)} />
                 </label>
             )}
-            {selectedDataSource && selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && (() => {
+            {selectedDataSource && selectedTool.attributeMapping?.time != null && !isPrism && (() => {
                 const fieldNames = sourceFields(selectedDataSource);
                 return (
                     <div className="space-y-1.5">
@@ -724,10 +689,10 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                     </> : items.map(renderOptionInput)}
                     {presence && group === 'Trajectory quality' && selectedDataSource && (
                         <QualityPreview
-                            key={JSON.stringify([selectedDataSource.id, mapping.time, options.userIdField,
+                            key={JSON.stringify([selectedDataSource.id, mapping.time, options.userIdField, options.focusId,
                                 options.cubeMeasure, ...items.map(item => options[item.key])])}
                             source={selectedDataSource} time={mapping.time ?? ''} options={options}
-                            disabled={blocked || needsTime || invalidNumber || !!presenceError || needsPresetInputs} />
+                            disabled={blocked || needsId || needsTime || invalidNumber || !!presenceError || needsPresetInputs} />
                     )}
                 </section>
             ))}
@@ -752,12 +717,9 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
             )}
             {selectedDataSource && presenceError && <p className="text-xs text-warning">{presenceError}</p>}
             {selectedDataSource && !presenceError && exposureError && <p className="text-xs text-warning">{exposureError}</p>}
-            <Button onClick={handleSubmit} disabled={blocked || !selectedDataSource || needsTime || invalidNumber || needsPresetInputs || !!presenceError || !!exposureError}>
-                    {selectedTool.id === 'space-time-prism' && prismAnalysisMode === 'pasta'
-                        ? 'Compute PASTA Surface'
-                        : selectedTool.id === 'space-time-prism'
-                            ? 'Build Individual Prism'
-                            : 'Run Analysis'}
+            {needsId && <p className="text-xs text-muted-foreground">Choose one ID or switch to all IDs.</p>}
+            <Button onClick={handleSubmit} disabled={blocked || !selectedDataSource || needsId || needsTime || invalidNumber || needsPresetInputs || !!presenceError || !!exposureError}>
+                    {isPrism ? 'Build Space-Time Prism' : 'Run Analysis'}
                     <ArrowRight className="w-4 h-4" />
                 </Button>
         </div>

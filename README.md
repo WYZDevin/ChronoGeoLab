@@ -32,12 +32,18 @@ The app runs locally as a React interface plus a Python analysis service. In the
 current release every analysis tool requires that backend; the recommended Docker
 setup starts both services with a single command.
 
+Choose an ID column and use **One ID** to study one person or **All IDs** to
+map the group in 3D Trajectory, Space-Time Kernel Density and Space-Time Cube.
+The tool list includes a [Python example](app/front-end/public/examples/group_analysis.py)
+for comparing groups from exported quality or exposure reports. For repeated
+runs on raw trajectories, see the [Python guide](docs/guide/python-mcp.md).
+
 ## Features
 
 | Tool | What it shows |
 |------|---------------|
 | **3D Trajectory** | A person's path drawn as a 3D ribbon — space on the map, time rising along the vertical axis. |
-| **Space‑Time Prism** | Everywhere someone *could* have been between two known stops, given a travel‑speed and time budget — the classic time‑geography "prism". |
+| **Space‑Time Prism** | Reachable roads between two timed anchors, with endpoint dwell times and a 3D hull of the road slices. |
 | **Space‑Time KDE (STKDE)** | Activity hotspots in space *and* time, via space‑time kernel density estimation. |
 | **Space‑Time Cube** | Map GPS counts, person-time and distinct people in 3D, or [estimate dynamic environmental exposure](docs/tools/space-time-cube.md#measure-dynamic-exposure) along each person's path. |
 
@@ -80,13 +86,12 @@ docker compose down
    longitude, latitude, altitude, and time columns, so there's nothing to map.
 2. **Visualize the path.** Pick **3D Trajectory** and run it — the day's route
    rises into a 3D ribbon you can orbit, pan, and zoom.
-3. **Build a Space‑Time Prism.** Select two timed anchors and choose **Classic**
-   for free movement or **Network-based** for directed roads. **Network + Hull**
-   snaps the anchors to roads at zero time cost and wraps the road slices in a
-   translucent shell. **Road detail** simplifies dense driving and transit
-   views while retaining all roads for analysis and export.
-   **Original** keeps the road and dwell surface view shown
-   below. Click **Start Building**.
+3. **Build a Space‑Time Prism.** Select two timed anchors, choose a travel mode
+   and click **Start Building**. Network + Hull snaps both points to roads and
+   draws the reachable road fragments beneath a translucent 3D hull. Hover over
+   a road for endpoint time windows or click **Export prism GeoJSON** to save them.
+4. **Share the map.** Choose **Export HTML** at the upper right. Open the file in a browser, toggle layers in the **Legend**, and hover over a feature to see its data. The map and attribute table work offline.
+5. **Save a high-resolution image.** Choose **Export PNG** in the studio or an exported HTML map. Select a 2048 or 4096 pixel long edge and whether to include the legend.
 
 <div align="center">
 <img src="docs/public/getting-started/visualized-trajectory.png" alt="A visualized 3D trajectory" width="49%">
@@ -130,14 +135,15 @@ Open **AI Assistant** to describe the map you want. The model prepares settings 
 
 Use [`compute_pna`](docs/tools/space-time-prism.md#compute-the-potential-network-area-in-python) for reachable roads and their time windows, or [`compute_stp`](docs/tools/space-time-prism.md#compute-a-prism-directly-in-python) for a network prism with anchors and time slices. The [PNA](python/examples/compute_pna.py) and [STP](python/examples/compute_stp.py) examples run offline with the same local roads.
 
-Run all four analyses, measure dynamic exposure, reuse presets and export interactive maps from [Python, Jupyter or a local MCP client](docs/guide/python-mcp.md). Try the [example notebook](python/examples/quickstart.ipynb) with synthetic data.
+Run all four analyses, measure dynamic exposure, reuse presets and export interactive maps from [Python, Jupyter or a local MCP client](docs/guide/python-mcp.md). Try the [example notebook](python/examples/quickstart.ipynb) with synthetic data. Direct HTTP integrations can also use [OpenAPI](docs/reference/api.md#calling-analyses-from-ai-clients).
 
-## Windows desktop preview
+## Windows and macOS desktop beta
 
-The pywebview + PyInstaller configuration bundles the React interface and Python
-analysis API into a portable desktop folder. See the [desktop build guide](desktop/README.md)
-for Windows build commands, WebView2 requirements, and validation steps. Windows GUI
-validation is still required before distribution.
+[Download v1.1.0-beta.1](https://github.com/WYZDevin/ChronoGeoLab/releases/tag/v1.1.0-beta.1)
+for Windows x64 (installer or portable ZIP) or macOS 15+ (Apple silicon or Intel DMG).
+The desktop app includes the analysis API. Windows requires WebView2. Windows packages
+are unsigned and Mac apps have no Apple notarization. See the
+[desktop build and installation guide](desktop/README.md) for details.
 
 ## Run locally (development)
 

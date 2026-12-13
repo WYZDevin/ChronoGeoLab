@@ -7,8 +7,8 @@
  * truth. The public API is async; callers await it.
  */
 
-import { DataSource } from '../stores/data-slice';
-import { FeatureCollection } from '../interfaces/data-interfaces';
+import type { DataSource } from '../stores/data-slice';
+import type { FeatureCollection } from '../interfaces/data-interfaces';
 
 // Keys (shared between the IndexedDB store and the legacy localStorage layer
 // we migrate away from).
@@ -20,7 +20,7 @@ const LARGE_FILE_PREFIX = `${STORAGE_KEY_PREFIX}:large-file:`;
 const PRESET_PREFIX = `${STORAGE_KEY_PREFIX}:analysis-preset:`;
 const SELECTED_IDS_KEY = `${STORAGE_KEY_PREFIX}:selected-ids`;
 const VERSION_KEY = `${STORAGE_KEY_PREFIX}:version`;
-const CURRENT_VERSION = '1.0.0';
+export const CURRENT_VERSION = '1.0.0';
 
 // Fallback quota used only for the storage-usage indicator when the browser
 // does not expose navigator.storage.estimate().
@@ -79,15 +79,21 @@ async function idbGet<T>(key: string): Promise<T | undefined> {
   });
 }
 
-async function idbSetMany(entries: Array<[string, unknown]>): Promise<void> {
+async function idbSetMany(entries: Array<[string, unknown]>, deleteKeys: string[] = []): Promise<void> {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
-    for (const [key, value] of entries) store.put(value, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
+    try {
+      for (const [key, value] of entries) store.put(value, key);
+      for (const key of deleteKeys) store.delete(key);
+    } catch (error) {
+      tx.abort();
+      reject(error);
+    }
   });
 }
 
@@ -148,14 +154,23 @@ async function migrateFromLocalStorage(): Promise<void> {
  */
 export const saveProject = async (
   dataSources: Record<string, DataSource>,
-  selectedIds: string[]
+  selectedIds: string[],
+  restoredFiles?: ReadonlyMap<string, FeatureCollection>,
 ): Promise<void> => {
   try {
-    await idbSetMany([
+    const entries: Array<[string, unknown]> = [
       [DATA_SOURCES_KEY, dataSources],
       [SELECTED_IDS_KEY, selectedIds],
       [VERSION_KEY, CURRENT_VERSION],
-    ]);
+    ];
+    const deleteKeys: string[] = [];
+    if (restoredFiles) {
+      for (const [id, data] of restoredFiles) entries.push([LARGE_FILE_PREFIX + id, data]);
+      for (const [id, source] of Object.entries(dataSources)) {
+        if (!isLargeFileStub(source)) deleteKeys.push(LARGE_FILE_PREFIX + id);
+      }
+    }
+    await idbSetMany(entries, deleteKeys);
   } catch (error) {
     if (error instanceof DOMException && error.name === 'QuotaExceededError') {
       throw new Error('Storage quota exceeded. Please remove some data sources.');
@@ -267,64 +282,6 @@ export const getStorageInfo = async (): Promise<StorageInfo> => {
  */
 export const hasSavedData = async (): Promise<boolean> => {
   return (await idbGet(DATA_SOURCES_KEY)) != null;
-};
-
-/**
- * Export project data as a downloadable JSON file. Operates on the in-memory
- * state passed in, so it stays synchronous.
- */
-export const exportProject = (
-  dataSources: Record<string, DataSource>,
-  selectedIds: string[]
-): void => {
-  const projectData: ProjectData = {
-    version: CURRENT_VERSION,
-    dataSources,
-    selectedIds,
-    savedAt: new Date().toISOString(),
-  };
-
-  const json = JSON.stringify(projectData, null, 2);
-  const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `time-geography-project-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-
-  URL.revokeObjectURL(url);
-};
-
-/**
- * Import project data from a JSON file.
- */
-export const importProject = (file: File): Promise<ProjectData> => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-
-    reader.onload = (e) => {
-      try {
-        const json = e.target?.result as string;
-        const projectData = JSON.parse(json) as ProjectData;
-
-        if (!projectData.dataSources || !projectData.version) {
-          reject(new Error('Invalid project file format'));
-          return;
-        }
-
-        resolve(projectData);
-      } catch {
-        reject(new Error('Failed to parse project file'));
-      }
-    };
-
-    reader.onerror = () => {
-      reject(new Error('Failed to read project file'));
-    };
-
-    reader.readAsText(file);
-  });
 };
 
 export async function loadPresetRecords(): Promise<unknown[]> {

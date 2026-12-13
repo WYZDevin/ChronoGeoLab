@@ -4,23 +4,24 @@ import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { setViewState, setMapStyle, pushAnchor, clearAnchors, clearSelectedAnchor, setAnimationProgress, setAnimationPlaying } from '@/stores/map-slice';
 import { usePrismDrawing } from '@/hooks/use-prism-drawing';
 import { setAnchorA, setAnchorB, selectPrismResult } from '@/stores/prism-explorer-slice';
-import { addPin, removePin, type Pin } from '@/stores/pin-slice';
+import { addPin, removePin } from '@/stores/pin-slice';
 import { selectResearchAreaGeoJSON } from '@/stores/research-area-slice';
-import { createDeckLayers, createPrismAnchorStems } from '@/services/layer-factory';
-import { ScatterplotLayer, LineLayer, GeoJsonLayer } from '@deck.gl/layers';
+import { createDeckLayers, createPinLayers, createPrismAnchorStems, createResearchAreaLayers } from '@/services/layer-factory';
 import { activeCubeTimeline, cubeSlice } from '@/services/cube-playback';
 import { WebMercatorViewport } from '@deck.gl/core';
-import type { FeatureCollection, TrajectoryTimeProperties } from '@/interfaces/data-interfaces';
-import type { MapViewState, PrismAnchorPair, PrismAnchorSlot, SelectedAnchor } from '@/interfaces/map-types';
-import type { RoadWindow } from '@/interfaces/prism';
+import type { FeatureCollection } from '@/interfaces/data-interfaces';
+import type { MapViewState, PrismAnchorPair } from '@/interfaces/map-types';
 import { Map, ScaleControl, type MapRef } from 'react-map-gl/maplibre';
-import DeckGL from '@deck.gl/react';
+import DeckGL, { type DeckGLRef } from '@deck.gl/react';
+import { exportMapHTML } from '@/services/html-map-export';
+import { exportStudioMapPNG } from '@/services/png-map-export';
+import type { MapScene } from '@/html-map/snapshot';
 import { MapControls } from './map-controls';
-import { PrismIllustration } from './prism-illustration';
-import { PrismAnchorLetter, PrismAnchorRow } from './prism-anchor-row';
-import { PrismRoadTooltip } from './prism-road-tooltip';
+import { PrismAnchorMarkers } from './prism-anchor-markers';
+import { PrismAnchorRow } from './prism-anchor-row';
+import { getMapHoverInfo, type MapHoverInfo } from '@/utils/map-hover';
+import { MapTooltip } from './map-tooltip';
 import { resolveMapStyleProp, skyGradientClass } from '@/utils/map-styles';
-import { formatAlignedTime } from '@/utils/axes-utils';
 import { PROCESSED_HEIGHT_FIELD } from '@/utils/constants';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
@@ -76,18 +77,6 @@ function fitViewToBounds(bounds: LngLatBounds, width: number, height: number): P
   }
 }
 
-// Keys to hide from tooltip (internal/visual-only properties)
-const TOOLTIP_HIDDEN_KEYS = new Set([
-  '_geojson', '_layer_config', '_dataset_type', '_original_index',
-  '_sequence', '_time_progress', '_is_stay_point', '_stay_cluster',
-  '_interpolated_start',
-]);
-
-type HoverInfo = { x: number; y: number } & (
-  | { properties: Record<string, unknown> }
-  | { roadWindow: RoadWindow; originMs: number }
-);
-
 interface DeckMapViewProps {
   width: number;
   height: number;
@@ -99,8 +88,9 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
     viewState, mapStyle, datasets, layers: layerDescriptors, selectedAnchors, animation, trajectoryTimeWindow,
   } = useAppSelector(s => s.map);
   const settingsMapStyle = useAppSelector(s => s.settings.defaultMapStyle);
-  const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
+  const [hoverInfo, setHoverInfo] = useState<MapHoverInfo | null>(null);
   const mapRef = useRef<MapRef>(null);
+  const deckRef = useRef<DeckGLRef>(null);
   useEffect(() => {
     mapRef.current?.resize();
   }, [width, height]);
@@ -237,56 +227,7 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
 
   const anchorStems = useMemo(() => createPrismAnchorStems(visibleAnchors), [visibleAnchors]);
 
-  // Dropped pins: a head at the feature's elevation with a stem down to the
-  // ground (z = 0) and a ground contact dot. depthTest:false keeps them visible
-  // through 3D geometry (cubes, prisms) they may sit inside.
-  const pinOverlayLayers = useMemo(() => {
-    if (pins.length === 0) return [];
-    return [
-      new LineLayer({
-        id: 'pins-stem',
-        data: pins,
-        getSourcePosition: (d: Pin) => [d.lng, d.lat, d.alt ?? 0],
-        getTargetPosition: (d: Pin) => [d.lng, d.lat, 0],
-        getColor: [16, 185, 129, 220],
-        getWidth: 2.5,
-        widthUnits: 'pixels' as const,
-        widthMinPixels: 1.5,
-        pickable: false,
-        parameters: { depthTest: false },
-      }),
-      new ScatterplotLayer({
-        id: 'pins-head',
-        data: pins,
-        getPosition: (d: Pin) => [d.lng, d.lat, d.alt ?? 0],
-        getFillColor: [16, 185, 129, 240],
-        getLineColor: [255, 255, 255, 255],
-        getRadius: 55,
-        radiusUnits: 'meters' as const,
-        radiusMinPixels: 7,
-        radiusMaxPixels: 18,
-        filled: true,
-        stroked: true,
-        lineWidthUnits: 'pixels' as const,
-        getLineWidth: 2.5,
-        pickable: true,
-        parameters: { depthTest: false },
-      }),
-      new ScatterplotLayer({
-        id: 'pins-ground',
-        data: pins,
-        getPosition: (d: Pin) => [d.lng, d.lat, 0],
-        getFillColor: [16, 185, 129, 120],
-        getRadius: 28,
-        radiusUnits: 'meters' as const,
-        radiusMinPixels: 3,
-        radiusMaxPixels: 9,
-        filled: true,
-        stroked: false,
-        pickable: false,
-      }),
-    ];
-  }, [pins]);
+  const pinOverlayLayers = useMemo(() => createPinLayers(pins), [pins]);
 
   // Research area boundary overlay — a stroked, lightly-filled polygon drawn
   // beneath analysis output so the user can see the clip region.
@@ -315,25 +256,11 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
     dispatch(setViewState(view));
   }, [researchArea, width, height, dispatch]);
 
-  const researchAreaOverlayLayers = useMemo(() => {
-    if (!researchAreaVisible || !researchArea || researchArea.features.length === 0) return [];
-    const active = researchAreaEnabled;
-    return [
-      new GeoJsonLayer({
-        id: 'research-area-boundary',
-        data: researchArea as any,
-        stroked: true,
-        filled: true,
-        getFillColor: active ? [16, 185, 129, 25] : [120, 120, 120, 15],
-        getLineColor: active ? [16, 185, 129, 220] : [120, 120, 120, 160],
-        getLineWidth: 2,
-        lineWidthUnits: 'pixels' as const,
-        lineWidthMinPixels: 2,
-        pickable: false,
-        parameters: { depthTest: false },
-      }),
-    ];
-  }, [researchArea, researchAreaEnabled, researchAreaVisible]);
+  const displayedArea = researchAreaVisible ? researchArea : null;
+  const researchAreaOverlayLayers = useMemo(
+    () => createResearchAreaLayers(displayedArea, researchAreaEnabled),
+    [displayedArea, researchAreaEnabled],
+  );
 
   const deckLayers = useMemo(
     () => [...researchAreaOverlayLayers, ...baseLayers, ...anchorStems, ...pinOverlayLayers],
@@ -358,117 +285,7 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
 
   const prismOriginMs = drawing?.anchorsPair[0].timestamp;
   const onHover = useCallback((info: { x: number; y: number; object?: unknown }) => {
-    if (!info.object) {
-      setHoverInfo(null);
-      return;
-    }
-
-    // Extract properties from different layer types
-    const obj = info.object as Record<string, unknown>;
-    if (prismOriginMs != null && Array.isArray(obj.roadWindow) && obj.roadWindow.length === 5 && obj.roadWindow.every(Number.isFinite)) {
-      setHoverInfo({ x: info.x, y: info.y, roadWindow: obj.roadWindow as RoadWindow, originMs: prismOriginMs });
-      return;
-    }
-    let properties: Record<string, unknown> | null = null;
-
-    if (obj.properties && typeof obj.properties === 'object') {
-      // GeoJSON feature (GeoJsonLayer, ScatterplotLayer)
-      properties = obj.properties as Record<string, unknown>;
-    } else if (obj.source && obj.properties) {
-      // Line segment with attached properties (LineLayer)
-      properties = obj.properties as Record<string, unknown>;
-    } else if (obj.source && obj.target) {
-      // Line segment without properties (axes)
-      return;
-    }
-
-    if (!properties || Object.keys(properties).length === 0) {
-      setHoverInfo(null);
-      return;
-    }
-
-    // PPA reachable-roads segments carry ~25 backend bookkeeping fields
-    // (raw seconds, edge IDs, multiple dwell quantiles, etc.). End users
-    // only care about: which road, how long it takes to reach it, how
-    // much time is left to do something there, and which sample it came
-    // from. Detect the segment by its PPA-specific signature and replace
-    // the dump with a curated, already-humanised map.
-    if ('edge_id' in properties && 'activity_sec_min' in properties) {
-      const ppa = buildPpaTooltipProps(properties);
-      if (Object.keys(ppa).length === 0) {
-        setHoverInfo(null);
-      } else {
-        setHoverInfo({ x: info.x, y: info.y, properties: ppa });
-      }
-      return;
-    }
-
-    // Space-Time Cube voxels: surface the environmental exposure value (mean
-    // env_value aggregated into the cell) front and centre, alongside the point
-    // count and slice time. The raw feature otherwise dumps z, slice index,
-    // extrusion height and time-order bookkeeping into the tooltip. Detected by
-    // the cell signature (time_slice_index + count) because deck-adapter strips
-    // _dataset_type from feature properties before rendering.
-    if (('time_slice_index' in properties || properties.ground_projection) && 'count' in properties) {
-      const cube = buildCubeTooltipProps(properties);
-      if (Object.keys(cube).length === 0) {
-        setHoverInfo(null);
-      } else {
-        setHoverInfo({ x: info.x, y: info.y, properties: cube });
-      }
-      return;
-    }
-
-    const times: TrajectoryTimeProperties = properties;
-    const displayTime = typeof times._elapsed_ms === 'number' && Number.isFinite(times._elapsed_ms)
-      ? formatAlignedTime(times._elapsed_ms)
-      : undefined;
-
-    if (typeof properties._stay_start_ms === 'number' &&
-        typeof properties._stay_end_ms === 'number') {
-      const stay = {
-        User: properties._user_id,
-        Location: properties._stay_label,
-        'Original Start (UTC)': new Date(properties._stay_start_ms).toISOString(),
-        'Original End (UTC)': new Date(properties._stay_end_ms).toISOString(),
-        'Display Midpoint': displayTime,
-        'Duration (seconds)': properties._stay_duration,
-        'GPS Points': properties._stay_point_count,
-      };
-      setHoverInfo({
-        x: info.x,
-        y: info.y,
-        properties: Object.fromEntries(Object.entries(stay).filter(([, value]) => value != null)),
-      });
-      return;
-    }
-
-    // Filter out internal keys
-    const originalTime = times._original_timestamp_ms;
-    const filtered: Record<string, unknown> = { ...properties };
-    if (typeof originalTime === 'number' && Number.isFinite(originalTime)) {
-      delete filtered._timestamp;
-      delete filtered._original_timestamp_ms;
-      delete filtered._elapsed_ms;
-      filtered['Original Time (UTC)'] = new Date(originalTime).toISOString();
-      if (properties._interpolated_start && typeof times._timestamp === 'number') {
-        filtered['Clipped Start'] = displayTime ?? new Date(times._timestamp).toISOString();
-      } else if (displayTime) {
-        filtered['Display Time'] = displayTime;
-      }
-    }
-    for (const [k, v] of Object.entries(filtered)) {
-      if (TOOLTIP_HIDDEN_KEYS.has(k) || k.startsWith('_layer_') || v == null) {
-        delete filtered[k];
-      }
-    }
-
-    if (Object.keys(filtered).length === 0) {
-      setHoverInfo(null);
-      return;
-    }
-
-    setHoverInfo({ x: info.x, y: info.y, properties: filtered });
+    setHoverInfo(getMapHoverInfo(info, prismOriginMs));
   }, [prismOriginMs]);
 
   // Click handler — routes to explorer or legacy anchors
@@ -549,6 +366,12 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
   // paints no sky, so the container background shows through. Follows the
   // basemap (not the app theme): the map style setting only restyles the map.
   const skyClass = skyGradientClass(mapStyle);
+  const scene: MapScene = {
+    mapStyle, layers: shownLayers, datasets, drawing, anchors: visibleAnchors, pins,
+    researchArea, researchAreaEnabled, researchAreaVisible, trajectoryTimeWindow,
+    progress: animation.currentProgress, mode: animation.mode,
+    sliceCount: trajectoryTimeWindow ? 0 : animation.sliceCount,
+  };
 
   return (
     <div
@@ -557,6 +380,7 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
       onContextMenu={(event) => event.preventDefault()}
     >
       <DeckGL
+        ref={deckRef}
         width={width}
         height={height}
         viewState={mutableViewState}
@@ -573,8 +397,12 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
       {(visibleAnchors[0] || visibleAnchors[1]) && (
         <PrismAnchorMarkers anchors={visibleAnchors} viewState={viewState} width={width} height={height} />
       )}
-      <MapControls width={width} />
-      {!result && <PrismIllustration />}
+      <MapControls width={width} height={height}
+        canExport={Boolean((shownLayers.length || pins.length || researchArea?.features.length || visibleAnchors.some(Boolean))
+          && (!result || drawing || failed))}
+        onExport={() => exportMapHTML(deckRef.current?.deck, mapRef.current?.getMap(), scene)}
+        onExportPNG={(options, signal) => exportStudioMapPNG(deckRef.current?.deck, mapRef.current?.getMap(), scene, options, signal)}
+      />
       <div className="pointer-events-none absolute top-4 left-16 z-10 flex max-w-[min(20rem,calc(100%-19rem))] flex-col gap-2">
       {failed && (
         <span role="alert" className="map-surface bg-danger-surface p-2 text-xs text-destructive">
@@ -607,50 +435,6 @@ export const DeckMapView: React.FC<DeckMapViewProps> = ({ width, height }) => {
 };
 
 // ---------------------------------------------------------------------------
-// Tooltip component
-// ---------------------------------------------------------------------------
-
-function MapTooltip({ info, width, height }: { info: HoverInfo; width: number; height: number }) {
-  const road = 'roadWindow' in info;
-  const placeLeft = info.x > width / 2;
-  const roadWidth = Math.min(320, width - 16);
-  const roadLeft = placeLeft ? info.x - roadWidth - 12 : info.x + 12;
-  const horizontal = road
-    ? { width: roadWidth, left: Math.max(8, Math.min(width - roadWidth - 8, roadLeft)) }
-    : { maxWidth: Math.min(320, width / 2 - 16), ...(placeLeft ? { right: width - info.x + 12 } : { left: info.x + 12 }) };
-
-  return (
-    <div
-      role="tooltip"
-      data-testid="map-tooltip"
-      className={`pointer-events-none absolute z-20 px-3 py-2 text-xs ${road ? 'map-surface' : 'rounded-lg bg-gray-900/90 text-white shadow-lg'}`}
-      style={{
-        ...horizontal,
-        ...(info.y > height / 2 ? { bottom: height - info.y + 12 } : { top: info.y + 12 }),
-        ...(!road && { maxHeight: height / 2 - 16, overflow: 'hidden' }),
-      }}
-    >
-      {road ? <PrismRoadTooltip roadWindow={info.roadWindow} originMs={info.originMs} /> : (
-        <table className="border-collapse">
-          <tbody>
-            {Object.entries(info.properties).map(([key, value]) => (
-              <tr key={key}>
-                <td className="pr-3 py-0.5 text-gray-200 font-medium break-words align-top">
-                  {formatKey(key)}
-                </td>
-                <td className="py-0.5 text-gray-100 break-all max-w-[180px]">
-                  {formatValue(value)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Anchor selection badge (shows A/B picks for Space-Time Prism)
 // ---------------------------------------------------------------------------
 
@@ -679,145 +463,4 @@ function AnchorSelectionBadge({ anchors }: { anchors: PrismAnchorPair }) {
       )}
     </section>
   );
-}
-
-function PrismAnchorMarkers({ anchors, viewState, width, height }: {
-  anchors: PrismAnchorPair;
-  viewState: MapViewState;
-  width: number;
-  height: number;
-}) {
-  const viewport = new WebMercatorViewport({ ...viewState, width, height });
-  const project = (anchor: SelectedAnchor | null) => {
-    if (!anchor) return null;
-    const [x, y, z] = viewport.project([anchor.lng, anchor.lat, anchor.alt]);
-    if (!(z >= -1 && z <= 1 && x >= 0 && x <= width && y >= 0 && y <= height)) return null;
-    return { x, y };
-  };
-
-  const a = project(anchors[0]);
-  const b = project(anchors[1]);
-  // Two different times can share a map position, especially in the top-down view.
-  let offsetA = 0;
-  if (a && b && Math.abs(a.y - b.y) < 26) {
-    const gap = b.x - a.x;
-    offsetA = Math.max(0, (42 - Math.abs(gap)) / 2) * (gap < 0 ? 1 : -1);
-  }
-
-  const markers: { slot: PrismAnchorSlot; position: typeof a; offset: number }[] = [
-    { slot: 'A', position: a, offset: offsetA },
-    { slot: 'B', position: b, offset: -offsetA },
-  ];
-  return (
-    <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden">
-      {markers.map(({ slot, position, offset }) => position && (
-        <div key={slot} className="absolute" style={{ left: position.x, top: position.y }}>
-          {offset !== 0 && (
-            <>
-              <span aria-hidden="true" className="absolute h-px bg-slate-800 ring-1 ring-white"
-                style={{ left: Math.min(0, offset), width: Math.abs(offset) }} />
-              <span aria-hidden="true" className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-800 ring-1 ring-white" />
-            </>
-          )}
-          <span
-            role="img"
-            aria-label={`Anchor ${slot} on map`}
-            className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full shadow-md ring-2 ring-white"
-            style={{ left: offset }}
-          >
-            <PrismAnchorLetter slot={slot} />
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function buildPpaTooltipProps(properties: Record<string, unknown>): Record<string, unknown> {
-  // PPA-only fields: the two quantities the PPA engine actually computes
-  // per reachable segment. Everything else (road type, GPS sampling
-  // timestamps, cluster bookkeeping) is intentionally omitted.
-  const out: Record<string, unknown> = {};
-
-  const dwellMin = formatSecondsAsMin(properties.activity_sec_mid);
-  if (dwellMin) out['Dwell time'] = dwellMin;
-
-  const travelMin = formatSecondsAsMin(properties.travel_sec_mid);
-  if (travelMin) out['Travel time'] = travelMin;
-
-  return out;
-}
-
-function buildCubeTooltipProps(properties: Record<string, unknown>): Record<string, unknown> {
-  // Space-Time Cube cells carry a handful of useful fields among internal
-  // bookkeeping. Show the exposure value (mean env_value) when an environment
-  // dataset was joined, plus the point count and the slice time.
-  const out: Record<string, unknown> = {};
-
-  if (typeof properties.person_minutes === 'number') {
-    out['Estimated person-minutes'] = Number(properties.person_minutes.toPrecision(5));
-    out['Unique individuals'] = properties.unique_individuals;
-    if (properties.time_range) out['Interval (UTC)'] = properties.time_range;
-  }
-
-  const exposure = properties.env_value;
-  if (properties.cube_measure === 'dynamic_exposure') {
-    const unit = properties.env_unit;
-    out['Mean · ' + properties.env_field] = typeof exposure === 'number' ? exposure.toFixed(2) + ' ' + unit : 'No match';
-    if (typeof properties.exposure_integral === 'number') {
-      out['Cumulative exposure'] = properties.exposure_integral.toFixed(3) + ' ' + unit + '·h';
-    }
-    if (typeof properties.exposure_coverage === 'number') {
-      out['Exposure coverage'] = (100 * properties.exposure_coverage).toFixed(1) + '%';
-    }
-    if (typeof properties.matched_minutes === 'number') out['Matched minutes'] = properties.matched_minutes.toFixed(2);
-    if (typeof properties.above_threshold_minutes === 'number') {
-      out['Minutes above ' + properties.exposure_threshold + ' ' + unit] = properties.above_threshold_minutes.toFixed(2);
-    }
-  } else if (typeof exposure === 'number' && Number.isFinite(exposure)) {
-    out['Exposure'] = exposure.toFixed(2);
-  }
-
-  const count = properties.count;
-  if (typeof count === 'number' && Number.isFinite(count)) {
-    out['Points'] = count;
-  }
-
-  const timeValue = properties.time_value;
-  if (typeof timeValue === 'string' && !out['Interval (UTC)']) {
-    const d = new Date(timeValue);
-    if (!isNaN(d.getTime())) out['Time'] = d.toLocaleString();
-  }
-
-  return out;
-}
-
-function formatSecondsAsMin(value: unknown): string | null {
-  const secs = Number(value);
-  if (!Number.isFinite(secs) || secs < 0) return null;
-  const mins = secs / 60;
-  if (mins < 1) return `${Math.round(secs)} s`;
-  if (mins < 10) return `${mins.toFixed(1)} min`;
-  return `${Math.round(mins)} min`;
-}
-
-function formatKey(key: string): string {
-  // Convert _snake_case to Title Case
-  return key
-    .replace(/^_+/, '')
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, c => c.toUpperCase());
-}
-
-function formatValue(value: unknown): string {
-  if (value == null) return '—';
-  if (typeof value === 'number') {
-    if (Number.isInteger(value)) return value.toLocaleString();
-    return value.toFixed(4);
-  }
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (Array.isArray(value)) return `[${value.length} items]`;
-  if (typeof value === 'object') return JSON.stringify(value);
-  const str = String(value);
-  return str.length > 60 ? str.slice(0, 57) + '...' : str;
 }

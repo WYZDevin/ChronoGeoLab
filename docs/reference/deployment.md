@@ -39,7 +39,8 @@ docker compose -f docker-compose.prod.yml up -d --force-recreate
 
 In Docker Desktop, stop and delete the two `cgl-*` containers, pull both images
 again, then recreate the containers with the same ports. No project data is
-stored inside these containers.
+stored inside these containers. The derived, public OpenStreetMap road cache is
+stored separately in the named `osm-cache` volume and survives recreation.
 
 ### Configuring the backend URL
 
@@ -51,6 +52,31 @@ VITE_BACKEND_URL=https://api.example.com docker compose build frontend
 ```
 
 or edit the `args` under the `frontend` service in `docker-compose.yml`.
+
+### Persistent OpenStreetMap cache
+
+Both Compose configurations mount an `osm-cache` named volume at
+`/app/osm-cache`. It stores public OSM road data and the queried geographic
+bounds (which may reflect study locations), but not users' trajectories,
+individual anchors, prism results, or other project datasets. Normal
+`docker compose down` and image updates preserve it; `docker compose down -v`
+removes the volume.
+
+For a stand-alone backend, the default cache path is
+`$XDG_CACHE_HOME/ChronoGeoLab/osm-cache` (or `~/.cache/ChronoGeoLab/osm-cache`).
+The desktop app uses its existing application-data directory. Configure:
+
+| Backend environment variable | Default | Purpose |
+|---|---|---|
+| `STP_OSM_CACHE_DIR` | User cache directory (Docker: `/app/osm-cache`) | Persistent local directory; must be writable by the backend. |
+| `STP_OSM_CACHE_MAX_AGE_DAYS` | `0` | No automatic expiration. A positive value explicitly enables refresh after that many days. |
+| `STP_OSM_CACHE_MAX_MB` | `2048` | Disk road-payload limit in MiB; oldest downloads are evicted when writing, `0` disables road persistence. |
+
+Cache format v2 is stored in a separate subdirectory. Pre-existing cache files
+are not treated as verified coverage because their rounded bounds and response
+completeness cannot be guaranteed. The old files are not automatically deleted.
+Use a private cache directory controlled by the backend (do not import cache
+files supplied by another party).
 
 ## The images
 

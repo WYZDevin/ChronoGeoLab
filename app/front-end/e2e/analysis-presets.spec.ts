@@ -107,7 +107,6 @@ test('opens and updates a prism preset with the current anchors and road file ch
     if (request.method() === 'POST' && request.url().endsWith('/space-time-prism/execute')) builds++;
   });
   await page.getByRole('button', { name: 'Start Prism Explorer' }).click();
-  await page.getByRole('button', { name: 'Network + Hull', exact: true }).click();
   await page.getByLabel('Travel mode').selectOption('cycling');
   await page.getByLabel('Time slices', { exact: true }).fill('7');
   await page.getByLabel('Min. activity (min)').fill('2');

@@ -13,7 +13,8 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from flask import abort, send_from_directory
-from smoke import check_analysis, check_assistant
+from release import VERSION
+from smoke import check_analysis, check_assistant, check_window
 from waitress import create_server
 
 logger = logging.getLogger(__name__)
@@ -60,7 +61,11 @@ def create_desktop_app(frontend, *, credential_path=None, preset_directory=None,
 
 
 def data_directory():
-    base = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share"))
+    if sys.platform == "darwin":
+        base = Path.home() / "Library/Application Support"
+    else:
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local/share"))
+    base = Path(os.environ.get("CGL_DESKTOP_DATA_HOME", base))
     directory = base / "ChronoGeoLab"
     directory.mkdir(parents=True, exist_ok=True)
     return directory
@@ -68,7 +73,9 @@ def data_directory():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--smoke-test", action="store_true", help="Check bundled UI/API without a GUI")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--smoke-test", action="store_true", help="Check bundled UI/API without a GUI")
+    checks.add_argument("--window-test", action="store_true", help="Open and verify the native UI")
     args = parser.parse_args()
     directory = data_directory()
     handler = RotatingFileHandler(directory / "desktop.log", maxBytes=2_000_000, backupCount=2)
@@ -95,24 +102,31 @@ def main():
                 assert b"<html" in response.read().lower()
             with urlopen(f"{url}/api/v1/tools", timeout=15) as response:
                 assert response.status == 200
+            with urlopen(f"{url}/examples/group_analysis.py", timeout=15) as response:
+                assert b"def by_person(" in response.read()
             check_assistant(url)
             check_analysis(url)
             print("Desktop smoke test passed: UI, assistant API and all four analysis tools.")
         else:
             import webview
 
-            webview.create_window(
-                "ChronoGeoLab", f"{url}/#desktop-session={session}",
+            webview.settings["ALLOW_DOWNLOADS"] = True
+            window = webview.create_window(
+                f"ChronoGeoLab {VERSION}", f"{url}/#desktop-session={session}",
                 width=1440, height=960, min_size=(1000, 700),
             )
+            ready = threading.Event()
             webview.start(
+                func=check_window if args.window_test else None, args=(window, ready),
                 gui="edgechromium" if sys.platform == "win32" else None,
                 storage_path=str(directory / "webview"),
             )
+            if args.window_test and not ready.is_set():
+                raise RuntimeError("The native browser did not render the workspace.")
         return 0
     except Exception:
         logger.exception("Desktop startup failed")
-        if sys.platform == "win32" and not args.smoke_test:
+        if sys.platform == "win32" and not (args.smoke_test or args.window_test):
             ctypes.windll.user32.MessageBoxW(
                 0,
                 f"ChronoGeoLab could not start. Ensure Microsoft Edge WebView2 Runtime is installed.\n"

@@ -10,6 +10,7 @@ and default to `http://localhost:8000`.
 |--------|------|-------------|
 | `GET` | `/api/v1/health` | Health check. The frontend polls this to enable backend mode. |
 | `GET` | `/api/v1/tools` | List registered tools with their execution policy. |
+| `GET` | `/api/v1/openapi.json` | Discover analysis operations and their input and output schemas (OpenAPI 3.1). |
 | `POST` | `/api/v1/tools/{toolId}/execute` | Run a tool and return GeoJSON outputs. |
 | `GET` | `/api/v1/assistant/capabilities` | Read the optional model configuration and destination ID. |
 | `POST` | `/api/v1/assistant/plan` | Propose GIS tool settings for review. |
@@ -18,6 +19,53 @@ and default to `http://localhost:8000`.
 
 For Python and Jupyter, or to let an AI client analyze local files and make maps by
 dataset ID, use the [Python SDK and local MCP tools](../guide/python-mcp.md).
+The lower-level operations below accept raw GeoJSON.
+
+An agent that imports OpenAPI can use `http://127.0.0.1:8000/api/v1/openapi.json`.
+For a hosted agent, use the reachable HTTPS address of your deployment with access
+control configured at the gateway. Importing the document registers four operations.
+
+| Operation | Use it for |
+| --- | --- |
+| `run_time_geography` | Build trajectories and identify stays. Set `attributes.time` to the timestamp property and `options.timeWindow` in milliseconds. |
+| `run_stkde` | Estimate density in space and time. Set `options.nTimeSlices` for the number of slices. |
+| `run_space_time_cube` | Count observations, estimate person-time or inspect coverage. Choose `options.cubeMeasure` and `options.timeSlices`. |
+| `run_space_time_prism` | Compute reachable road fragments and endpoint time windows between two timed anchors. |
+
+For the raw OpenAPI-to-MCP adapter, start the analysis backend from the repository root and
+leave it running. You can also use the backend started by `./dev.sh`.
+
+```sh
+cd app/back-end
+uv run python -m flask --app app run --port 8000
+```
+
+In a second terminal at the repository root, register the tools with Codex.
+
+```sh
+codex mcp add chronogeolab-raw -- "$(command -v uv)" run --script "$PWD/scripts/analysis_mcp.py"
+```
+
+For other stdio MCP clients, use `uv` as the command and
+`["run", "--script", "/absolute/path/to/scripts/analysis_mcp.py"]` as the arguments.
+Append `--api-base` and the API URL to the arguments if Flask runs at a different address.
+The first launch installs the adapter's dependencies. It uses the same operations as
+the OpenAPI import. [FastMCP OpenAPI integration](https://gofastmcp.com/docs/integrations/openapi)
+
+Try asking the client “Use ChronoGeoLab to build a walking prism from
+(-79.380, 43.650) at 10:00 UTC to (-79.379, 43.650) at 10:08 UTC on January 1,
+2025. Use the straight two-way road joining those coordinates. Report the time budget
+in seconds and the reachable road length in metres.” The anchor features carry
+`total_budget_sec` and `network_length_m`.
+
+For trajectory and grid analyses, the client sends a WGS84 GeoJSON FeatureCollection
+as `data` and receives output layers in `outputs`. The client can include those
+coordinates and timestamps in the context it sends to its model provider. Each call runs the analysis
+immediately and returns `runMeta.summary` and `runMeta.warnings`. The summary counts
+features across all output layers. To count stays, select features with
+`properties._dataset_type` equal to `stay-point`. Their `_stay_duration` is in seconds.
+With large datasets, an application can insert the GeoJSON into the HTTP request itself and pass just
+the relevant result fields back to its model.
 
 ### `GET /api/v1/health`
 
@@ -108,14 +156,6 @@ For trajectory points and stay markers, `_original_timestamp_ms` records the
 original Unix time or original interval midpoint. `_timestamp` continues to
 drive the display timeline. When `alignUserTime` aligns multiple users,
 `_elapsed_ms` is measured from midnight UTC on each user's first recorded day.
-
-An explicit anchor pair for `space-time-prism` is limited to 120 minutes. In
-`gps-road-network` mode, any `totalBudgetMinutes` override has the same maximum.
-The backend returns HTTP `400` with empty `outputs` if the time or road extent
-exceeds its limit. The road extent limit uses the travel mode or a positive,
-finite `maxAnalysisAreaKm2` override. Interactive requests that infer several
-anchor pairs from a trajectory skip each overlong window and report the count
-in `runMeta.warnings`.
 
 ### Space-Time Cube
 
@@ -246,66 +286,61 @@ Stack and ground cells carry the [dynamic exposure fields](/tools/space-time-cub
 alongside presence measures. Path segments carry `env_exposure`, `env_unit`
 and `color_rgba`. See the [sampling and aggregation rules](/tools/space-time-cube-algorithm#dynamic-environmental-exposure).
 
-### Space-Time Prism models
+### Space-Time Prism
 
-For `POST /api/v1/tools/space-time-prism/execute`, set `options.prismMode`
-to `classic`, `network-based` or `network-hull`. All three require `_anchorA` and `_anchorB` with
-`lng`, `lat` and `timestamp` (numeric epoch milliseconds or an ISO date-time).
-Optional `alt` is the trajectory's display height. The earlier point becomes A.
-The Explorer opens on Classic. `gps-road-network` still selects Original,
-and omitting `prismMode` keeps the prior API behavior.
+`POST /api/v1/tools/space-time-prism/execute` runs Network + Hull. Omit
+`prismMode` or set it to `network-hull`. Any other model identifier returns
+HTTP 400. Supply two timed anchors in `options` with longitude, latitude and
+an ISO timestamp or Unix epoch milliseconds. The earlier point becomes A.
+The time budget must be positive and at most 120 minutes.
 
 ```json
 {
-  "data": { "type": "FeatureCollection", "features": [] },
   "options": {
-    "prismMode": "classic",
+    "prismMode": "network-hull",
     "_anchorA": { "lng": -79.3801, "lat": 43.6521, "timestamp": 1700000000000 },
     "_anchorB": { "lng": -79.3784, "lat": 43.652, "timestamp": 1700000480000 },
-    "speedMode": "walking", "minActivityMinutes": 0, "timeSlices": 15
+    "speedMode": "walking",
+    "minActivityMinutes": 0,
+    "timeSlices": 15,
+    "roadNetworkData": {
+      "type": "FeatureCollection",
+      "features": [{
+        "type": "Feature",
+        "properties": { "highway": "residential" },
+        "geometry": { "type": "LineString", "coordinates": [[-79.3801, 43.6521], [-79.3784, 43.652]] }
+      }]
+    }
   }
 }
 ```
 
-All three use `speedMode` (walking, cycling, transit, driving, custom), `customSpeed`
-(1–120 km/h), `minActivityMinutes` (default 0) and `timeSlices` (2–30, default
-15). Invalid or infeasible pairs return HTTP 400. Both network modes accept
-`roadNetworkData` as WGS84 GeoJSON lines or download OSM roads. Supported
-properties include `highway`, `oneway`, `oneway:foot`, `oneway:bicycle`,
+Use walking, cycling, transit, driving or custom speed (1–120 km/h).
+The minimum activity defaults to zero. The viewer samples 2–30 times (default 15).
+The backend uses OpenStreetMap when road data is omitted. The road extent limit
+follows the travel mode or a positive `maxAnalysisAreaKm2` override.
+Infeasible trips and oversized requests return HTTP 400 with empty `outputs`.
+Supported road tags include `highway`, `oneway`, `oneway:foot`, `oneway:bicycle`,
 `junction`, `access`, `vehicle`, `motor_vehicle`, `bus`, `bicycle`, `foot`,
-`maxspeed`, `maxspeed:forward` and `maxspeed:backward`. Use `speedAdjustment`
-(off, auto or manual) and `speedFactor` for profile speeds. Auto can use timed
-Point features in `data` with `attributes.time` naming the timestamp field.
+`maxspeed`, `maxspeed:forward` and `maxspeed:backward`. Profile speeds accept
+`speedAdjustment` (off, auto, manual) and `speedFactor`. Auto can use timed
+Point features in `data` and the field named by `attributes.time`.
 
-Each output is a GeoJSON FeatureCollection, identified by `_dataset_type`.
+| Output | Geometry and properties |
+|---|---|
+| `network-pna` | Each MultiLineString member has two coordinates and a matching `windows_sec` entry `[earliest0, latest0, earliest1, latest1, edge_id]`. A stationary solution can be a Point with `[[0,T]]`. |
+| `prism-anchors` | Two snapped Points with the original `input_lng` and `input_lat`, `anchor_role`, `anchor_label`, `z`, `_timestamp` and `prism_model`. Summary fields include `total_budget_sec`, `shortest_path_sec`, `min_activity_sec`, `max_activity_sec`, `time_slices`, `speed_mode`, `speed_factor`, `network_length_m`, `snap_a_m` and `snap_b_m`. Both snaps have zero access time (`access_sec`). |
 
-| Model | Output | Properties and geometry |
-|---|---|---|
-| Classic | `classic-ppa` | Polygon, LineString or Point with analytic `area_m2` and one `[earliest, latest]` pair in `windows_sec` per boundary coordinate, including the closing vertex. |
-| Classic | `classic-slices` | Horizontal cuts with `_slice`, `elapsed_sec` and `_timestamp`, including both anchor points. |
-| Classic | `classic-cones` | Reference base rings tagged with `direction` equal to `forward` or `backward`. |
-| Network-based, Network + Hull | `network-pna` | Batches of two-coordinate MultiLineString members with parallel `windows_sec` entries `[earliest0, latest0, earliest1, latest1, edge_id]`. Only Network-based uses negative IDs −1 and −2 for A and B access. A stationary solution can be a Point with `[[0,T]]`. |
-| All three | `prism-anchors` | Two timed Points with `anchor_role`, `anchor_label`, `z`, `_timestamp`, `prism_model`, `total_budget_sec`, `shortest_path_sec`, `min_activity_sec`, `max_activity_sec`, `time_slices` and `speed_mode`. Classic adds `speed_kmh`. Both network modes add `speed_factor`, `network_length_m`, `snap_a_m`, `snap_b_m` and `access_sec`. |
+The optional `road_tiers` array aligns with the road members. Classes range
+from 1 for motorways and trunks to 6 for service roads and tracks. Ramps
+inherit their parent road class. The viewer uses tiers for display filtering.
 
-Each `network-pna` MultiLineString also carries a `road_tiers` array aligned
-with its members and `windows_sec`. Tier 0 denotes anchor access, 1 motorway
-or trunk, 2 primary, 3 secondary, 4 tertiary or unknown, 5 residential,
-living street or unclassified, and 6 service or track. Ramps inherit the parent
-road tier. The viewer accepts older responses without this optional metadata.
-Tiers drive display filtering only. All feasible intervals remain in the response.
-
-With `network-hull`, anchor geometries are snapped to the roads. Each anchor
-retains its original coordinates in `input_lng` and `input_lat`. The snap
-distances are reported in metres and `access_sec` is zero. The viewer builds
-the 3D shell locally and excludes it from the GeoJSON export.
-
-All time windows use seconds from A. The Explorer derives network cuts from
-these intervals. Its GeoJSON export expands them into individual lines with
-endpoint arrival, departure and dwell seconds, adds `network-slices` for each
-sample time and omits reference cones. One time can include both lines
-and isolated points. Exported anchors have 2D coordinates with time and
-display height in their attributes. The collection also carries `settings`, `summary` and
-`warnings`. See the [algorithm](/tools/space-time-prism-algorithm).
+All time windows are seconds from A. **Export prism GeoJSON** expands each road
+interval into a line with earliest, latest and dwell seconds for its first and
+last endpoint. It adds the `network-slices` lines and points, snapped 2D anchors
+with time and display height attributes, and collection-level `settings`,
+`summary` and `warnings`. The browser computes the hull for display.
+See the [algorithm](/tools/space-time-prism-algorithm).
 
 ### `GET /api/v1/assistant/capabilities`
 

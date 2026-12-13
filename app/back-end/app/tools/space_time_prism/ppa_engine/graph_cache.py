@@ -8,11 +8,11 @@ query while dragging sliders.
 Cache key fingerprint includes:
     mode + profile signature  — different modes traverse the network differently
     metric CRS                — graph nodes are stored in this CRS
-    road fingerprint          — feature count + bbox + sampled coords
+    road fingerprint          — complete geometry + routing attributes
 
 We never identity-compare the road dict because Flask deserialises a fresh
-copy per request. The fingerprint is cheap to compute and robust to
-re-serialisation.
+copy per request. The fingerprint covers all geometry and routing attributes, including refreshed
+road speed limits, and is stable across re-serialisation.
 
 LRU eviction caps memory growth — recent graphs win.
 """
@@ -25,6 +25,7 @@ from typing import Optional
 import geopandas as gpd
 
 from .graph_build import Graph, build_road_graph
+from .osm_cache import road_content_hash
 from .profiles import ModeProfile
 from .snap import EdgeIndex
 
@@ -40,31 +41,9 @@ _cache: "OrderedDict[tuple, tuple[Graph, EdgeIndex]]" = OrderedDict()
 
 
 def _fingerprint_roads(roads_wgs84: gpd.GeoDataFrame) -> tuple:
-    """Cheap content fingerprint stable across request boundaries."""
-    n = len(roads_wgs84)
-    if n == 0:
-        return (0,)
-    bounds = roads_wgs84.total_bounds
-    # Sample a handful of representative coordinates to disambiguate
-    # networks with identical feature counts + bbox.
-    sample_idxs = (0, n // 4, n // 2, 3 * n // 4, n - 1)
-    samples = []
-    for i in sample_idxs:
-        geom = roads_wgs84.geometry.iloc[i]
-        if geom is None or geom.is_empty:
-            samples.append(0.0)
-            continue
-        # First coord pair of LineString / first ring of MultiLineString
-        try:
-            if geom.geom_type == "LineString":
-                x, y = geom.coords[0]
-            else:
-                x, y = geom.geoms[0].coords[0]
-            samples.append(round(x, 5))
-            samples.append(round(y, 5))
-        except (IndexError, AttributeError):
-            samples.append(0.0)
-    return (n, *(round(b, 5) for b in bounds), *samples)
+    """Content fingerprint; refreshed coordinates or speed tags invalidate the graph."""
+    columns = sorted(c for c in roads_wgs84.columns if c.lower() in ("highway", "maxspeed"))
+    return (len(roads_wgs84), road_content_hash(roads_wgs84, columns))
 
 
 def _profile_signature(profile: ModeProfile) -> tuple:

@@ -1,8 +1,25 @@
 """Small offline calculations to exercise native libraries inside the bundle."""
 
 import json
+import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+
+def check_window(window, ready):
+    """Check the actual React workspace in the native browser, then exit."""
+    try:
+        if window.events.loaded.wait(45):
+            for _ in range(60):
+                if window.evaluate_js(
+                    "Boolean(document.querySelector('#root main.workspace-content')"
+                    " && document.querySelector('header.workspace-header button'))"
+                ):
+                    ready.set()
+                    return
+                time.sleep(0.25)
+    finally:
+        window.destroy()
 
 
 def check_assistant(url):
@@ -51,14 +68,18 @@ def check_analysis(url):
     for tool in ("time-geography", "space-time-cube", "stkde", "space-time-prism"):
         payload = {"data": points, "attributes": {"time": "timestamp"}}
         if tool == "space-time-prism":
-            payload["options"] = {
-                "analysisMode": "interactive",
-                "_anchorA": {"lng": -83.740, "lat": 42.280,
-                             "timestamp": "2024-01-01T09:00:00Z"},
-                "_anchorB": {"lng": -83.735, "lat": 42.281,
-                             "timestamp": "2024-01-01T10:00:00Z"},
-                "speedMode": "walking", "timeSlices": 8, "showPPA": True,
-            }
+            payload = {"options": {
+                "prismMode": "network-hull",
+                "_anchorA": {"lng": -79.38, "lat": 43.65, "timestamp": "2025-01-01T10:00:00Z"},
+                "_anchorB": {"lng": -79.379, "lat": 43.65, "timestamp": "2025-01-01T10:08:00Z"},
+                "speedMode": "walking", "timeSlices": 2,
+                "roadNetworkData": {"type": "FeatureCollection", "features": [{
+                    "type": "Feature", "properties": {"highway": "residential"},
+                    "geometry": {
+                        "type": "LineString", "coordinates": [[-79.38, 43.65], [-79.379, 43.65]],
+                    },
+                }]},
+            }}
         request = Request(
             f"{url}/api/v1/tools/{tool}/execute",
             data=json.dumps(payload).encode(),

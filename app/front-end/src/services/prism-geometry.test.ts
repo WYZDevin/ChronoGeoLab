@@ -8,7 +8,7 @@ import { compactSheet, displayRoads } from './prism-road-display';
 import { makePrismResult, prismExport, prismMapGroup } from './prism-result';
 
 const metrics = {
-  prism_model: 'network-based', total_budget_sec: 600, shortest_path_sec: 400,
+  prism_model: 'network-hull', total_budget_sec: 600, shortest_path_sec: 400,
   max_activity_sec: 200, min_activity_sec: 0, time_slices: 7, speed_mode: 'custom',
   speed_factor: 1, snap_a_m: 0, snap_b_m: 0, access_sec: 0, network_length_m: 500,
 };
@@ -29,7 +29,7 @@ function junction(times = windows, roadTiers?: number[]): PrismResult {
     { features: anchors },
   ] };
   const { outputs } = normalizeBackendResponse(raw, 'space-time-prism');
-  return makePrismResult(outputs, { ...DEFAULT_PRISM_PARAMS, prismMode: 'network-based', speedMode: 'custom',
+  return makePrismResult(outputs, { ...DEFAULT_PRISM_PARAMS, speedMode: 'custom',
     customSpeed: 3.6, timeSlices: 7 }, []);
 }
 
@@ -49,9 +49,10 @@ describe('continuous road windows', () => {
     expect(roadSlice(result, 2)).toEqual({ lines: [[[0, 0], [2, 0]]], points: [], elapsed: 200 });
     expect(roadSlice(result, 3).lines).toEqual([[[1, 0], [2, 0]], [[2, 0], [3, 0]], [[2, 0], [2, 1]]]);
     expect(roadSlice(result, 6).points).toEqual([[4, 0]]);
-    expect(drawPrism(result, DEFAULT_PRISM_VIEW).body.faces).toHaveLength(5);
+    expect(drawPrism(result, DEFAULT_PRISM_VIEW).envelope.faces.length).toBeGreaterThan(0);
     const frame = drawPrism(result, { ...DEFAULT_PRISM_VIEW, mode: 'single', slice: 3 });
     expect(frame.body.paths.map(p => p.coords)).toEqual(roadSlice(result, 3).lines.map(l => l.map(xy => [...xy, 280])));
+    expect(frame.body.paths[0]).toMatchObject({ sliceTimeMs: 300000, roadWindow: [100, 300, 200, 400, 0] });
     expect(frame.ground.paths.every(p => p.coords.every(c => c[2] === 0))).toBe(true);
   });
 
@@ -69,12 +70,16 @@ describe('continuous road windows', () => {
     expect(original.features.filter(f => f.properties?._dataset_type === 'network-slices')).toHaveLength(7);
     const { layers, datasets } = prismMapGroup(result, 'test');
     expect(datasets).toHaveLength(1);
-    expect(layers.map(l => l.config.prismPart)).toEqual(['ground', 'body', 'axes', 'anchors']);
+    expect(layers.map(l => l.config.prismPart)).toEqual(['ground', 'envelope', 'body', 'axes', 'anchors']);
   });
 
   it('keeps both endpoint windows in coordinate order on the ground and on the 3D boundaries', () => {
     const descending: RoadWindow = [25.1, 348.85, 21.4, 345.15, 225465];
-    const frame = drawPrism(junction([descending, ...windows.slice(1)]), DEFAULT_PRISM_VIEW);
+    const result = junction([descending, ...windows.slice(1)]);
+    const road = result.data.features[0];
+    if (road.geometry.type !== 'MultiLineString') throw new Error('Expected road sections');
+    road.geometry.coordinates[2] = [[2, 0], [3, 0]];
+    const frame = drawPrism(result, DEFAULT_PRISM_VIEW);
     expect(frame.ground.paths[0].roadWindow).toEqual(descending);
     expect(frame.body.paths.filter(p => p.roadWindow?.[4] === 225465).map(p => p.roadWindow))
       .toEqual([descending, descending]);
@@ -93,11 +98,10 @@ describe('driving road detail', () => {
     const original = prismExport(result);
     const main = { ...DEFAULT_PRISM_VIEW, roadDetail: 'main' as const };
     expect(drawPrism(result, DEFAULT_PRISM_VIEW).ground.paths).toHaveLength(3);
-    const curtains = drawPrism(result, main);
-    expect(curtains.roadSummary).toEqual({ shown: 2, total: 3 });
-    expect(curtains.body.faces).toHaveLength(4);
-    expect(curtains.ground.paths.map(p => p.roadWindow?.[4])).toEqual([0, 1]);
-    result.metrics.prism_model = 'network-hull';
+    const filtered = drawPrism(result, main);
+    expect(filtered.roadSummary).toEqual({ shown: 2, total: 3 });
+    expect(filtered.envelope.faces.length).toBeGreaterThan(0);
+    expect(filtered.ground.paths.map(p => p.roadWindow?.[4])).toEqual([0, 1]);
     const view = { ...main, mode: 'single' as const, slice: 3 };
     const frame = drawPrism(result, view);
     const all = drawPrism(result, { ...view, roadDetail: 'all' });
@@ -110,7 +114,7 @@ describe('driving road detail', () => {
     expect(prismExport(result)).toEqual(original);
   });
 
-  it('prunes dense local roads by class, preserving ramps, access and fastest-path fragments', () => {
+  it('prunes dense local roads by class, preserving ramps, anchor approaches and fastest-path fragments', () => {
     const result = junction();
     result.metrics.speed_mode = 'driving';
     const road = result.data.features[0];
@@ -118,7 +122,7 @@ describe('driving road detail', () => {
     const n = 15_010;
     road.geometry.coordinates = Array(n).fill([[1, 0], [1, 1]]);
     const ws: RoadWindow[] = Array.from({ length: n }, (_, i) => [100, 240, 120, 220, i]);
-    ws[0][4] = -1;
+    ws[0] = [5, 145, 20, 140, 0];
     ws[7] = [100, 300, 200, 400, 7];
     road.properties!.windows_sec = ws;
     const tiers = Array(n).fill(6);
@@ -129,7 +133,7 @@ describe('driving road detail', () => {
     const selected = displayRoads(result, 'auto');
     expect(selected.shown).toBe(5);
     expect(selected.roads.data.features.find(f => f.geometry.type === 'MultiLineString')
-      ?.properties?.windows_sec.map((w: RoadWindow) => w[4])).toEqual([-1, 7, 8, 10, 11]);
+      ?.properties?.windows_sec.map((w: RoadWindow) => w[4])).toEqual([0, 7, 8, 10, 11]);
     expect(displayRoads(result, 'auto')).toBe(selected);
     expect(displayRoads(result, 'all').roads).toBe(result);
   });
@@ -151,7 +155,6 @@ describe('driving road detail', () => {
 
   it('matches independent full-network hulls for complete and partial intervals', () => {
     const result = junction();
-    result.metrics.prism_model = 'network-hull';
     const road = result.data.features[0];
     if (road.geometry.type !== 'MultiLineString') throw new Error('Expected road sections');
     const times: RoadWindow[] = [...windows, [100, 500, 100, 500, 3], [300, 300, 400, 400, 4]];
@@ -166,28 +169,10 @@ describe('driving road detail', () => {
   });
 });
 
-it('connects Classic boundaries to each apex and keeps guide cones out of exports', () => {
-  const result = junction();
-  result.metrics.prism_model = 'classic';
-  const polygon: GeoJSON.Polygon = { type: 'Polygon', coordinates: [[[-1, 0], [2, 2], [5, 0], [2, -2], [-1, 0]]] };
-  result.data = { type: 'FeatureCollection', features: [
-    { type: 'Feature', geometry: polygon, properties: { _dataset_type: 'classic-ppa',
-      windows_sec: [[100, 100], [300, 300], [500, 500], [300, 300], [100, 100]] } },
-    { type: 'Feature', geometry: polygon, properties: { _dataset_type: 'classic-cones', direction: 'forward' } },
-  ] };
-  const frame = drawPrism(result, DEFAULT_PRISM_VIEW);
-  expect(frame.body.faces).toHaveLength(8);
-  expect(frame.body.faces.map(f => f.coords[0][2])).toEqual([130, 430, 130, 430, 130, 430, 130, 430]);
-  expect(frame.forward.faces).toHaveLength(4);
-  expect(prismExport(result).features).toHaveLength(1);
-  expect(prismMapGroup(result, 'test').layers.filter(l => !l.isVisible).map(l => l.config.prismPart)).toEqual(['forward', 'backward']);
-});
-
 describe('Network + Hull', () => {
   it('lofts the clipped roads into an independent visual envelope without changing the analysis', () => {
     const result = junction();
     const expected = prismExport(result);
-    result.metrics.prism_model = 'network-hull';
     const frame = drawPrism(result, DEFAULT_PRISM_VIEW);
     expect(frame.envelope.faces.length).toBeGreaterThan(0);
     expect(frame.envelope.faces.some(f => f.coords[0][2] === 130)).toBe(true);
@@ -202,7 +187,6 @@ describe('Network + Hull', () => {
 
   it('highlights only the current clipped hull during playback and clears it at the apex', () => {
     const result = junction();
-    result.metrics.prism_model = 'network-hull';
     const view = { ...DEFAULT_PRISM_VIEW, mode: 'single' as const, slice: 3 };
     const frame = drawPrism(result, view);
     expect(frame.activeHull).toEqual([[1, 0, 280], [3, 0, 280], [2, 1, 280]]);
@@ -218,7 +202,6 @@ describe('Network + Hull', () => {
 
   it('shows the original time windows when a straight-line network has no hull area', () => {
     const result = junction();
-    result.metrics.prism_model = 'network-hull';
     const road = result.data.features[0];
     if (road.geometry.type !== 'MultiLineString') throw new Error('Expected road sections');
     road.geometry.coordinates = road.geometry.coordinates.slice(0, 2);
@@ -231,7 +214,6 @@ describe('Network + Hull', () => {
 
   it('uses interior samples for a two-slice shell without adding export times', () => {
     const result = junction();
-    result.metrics.prism_model = 'network-hull';
     result.metrics.time_slices = 2;
     const frame = drawPrism(result, DEFAULT_PRISM_VIEW);
     expect(frame.envelope.faces.length).toBeGreaterThan(0);

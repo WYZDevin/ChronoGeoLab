@@ -1,67 +1,51 @@
-# Windows 桌面试用包
+# ChronoGeoLab 桌面 Beta
 
-使用 pywebview + Waitress + PyInstaller，复用现有 React 界面和 Flask 分析 API。
-本地服务仅监听 `127.0.0.1`，由系统分配空闲端口；界面和 API 使用同一个地址。
-退出窗口后关闭服务。网页/Docker 启动方式不受影响。
-在桌面窗口顶部点击 **OpenRouter key**，即可输入个人 API 密钥并选择模型。
-本地界面无需配置 HTTPS 或环境变量。调用 OpenRouter 时需要联网。
-完整的 API 密钥会保存在当前系统用户的应用数据目录。重新启动后会自动恢复，可点击 **Clear key** 删除。
+[下载 v1.1.0-beta.1](https://github.com/WYZDevin/ChronoGeoLab/releases/tag/v1.1.0-beta.1) 时按系统和处理器选择文件。桌面程序自带界面和 Python 分析服务，无需单独安装 Python、Node.js 或 Docker。
 
-## 在 Windows 构建 exe
+| 系统 | 文件名后缀 | 使用方式 |
+| --- | --- | --- |
+| Windows x64 | `Windows-x64-Setup.exe` | 安装到当前用户的目录，从开始菜单启动 |
+| Windows x64 便携版 | `Windows-x64-portable.zip` | 完整解压后打开 `ChronoGeoLab.exe`，保留同目录的 `_internal` |
+| macOS 15 及以上，Apple 芯片 | `macOS-arm64.dmg` | 打开磁盘映像，将应用拖入 Applications |
+| macOS 15 及以上，Intel | `macOS-x86_64.dmg` | 打开磁盘映像，将应用拖入 Applications |
 
-构建机需要 Windows x64、Python 3.12、Node.js 24 和 uv。
-从仓库根目录（包含 `package.json` 和 `desktop` 的目录）运行：
+Mac 的芯片类型可在“关于本机”中查看。Windows 需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)。
+本次 Windows 包没有发布者数字签名，Mac 应用仅使用本地临时签名，未经 Apple 公证。系统可能提示风险或阻止启动。
+请从项目发布页下载，核对 `SHA256SUMS.txt` 中对应文件的 SHA-256，并遵守所在机构的软件安装要求。
 
-```powershell
+## 数据与网络
+
+程序使用 pywebview 显示工作区，Waitress 只监听本机 `127.0.0.1` 的随机端口，退出窗口后关闭服务。
+底图、在线道路查询和可选的 OpenRouter 调用需要联网。路网棱柱可使用自备的道路 GeoJSON。
+可在工具中选择一个 ID 或查看所有 ID。群体研究可导出质量或暴露 CSV，再用界面提供的 Python 示例处理。
+请在关闭窗口前导出项目备份，尤其是在升级版本前。请勿将工作区当作唯一的数据副本。
+
+桌面程序会在下列目录保存日志、分析预设和路网缓存。如选择保存 OpenRouter 密钥，完整密钥以明文保存在该目录的 `openrouter.key`，可在界面点击 **Clear key** 删除。分享问题报告时请勿附上密钥或原始个人轨迹。
+
+- Windows 使用 `%LOCALAPPDATA%\ChronoGeoLab`
+- macOS 使用 `~/Library/Application Support/ChronoGeoLab`
+- Linux 开发环境使用 `~/.local/share/ChronoGeoLab`
+
+## 在目标系统构建
+
+需要 Python 3.12、Node.js 24 和 uv。Windows x64 构建机还需要 Inno Setup 6.3 以上的 6.x 版本和 WebView2，Mac 构建机需要 Xcode Command Line Tools。请在仓库根目录运行以下命令。
+
+```sh
 uv sync --project desktop --locked --python 3.12
-uv run --project desktop --locked pytest desktop/tests -v
-uv run --project desktop --locked python desktop/build.py
+uv run --project desktop --locked python -m pytest desktop/tests -v
+uv run --project desktop --locked python desktop/build.py --window-test
 ```
 
-脚本安装前端依赖、构建界面、生成 PyInstaller 文件夹包，并运行打包后的无窗口自检。
-自检验证本地 OpenRouter 配置和请求校验，不会调用外部模型。
-前端构建时强制使用本地同源 API，覆盖开发环境中的 `VITE_BACKEND_URL`。
-已有 `node_modules` 时可加 `--skip-install`。
+脚本安装前端依赖，使用同源 API 构建界面，通过 PyInstaller 打包，将可分发文件保存到 `desktop/dist/release/`。版本号由 `desktop/release.py` 指定。已有前端依赖时可加 `--skip-install`。
+GitHub Actions 的 **Desktop packages** 会在推送至 `codex/desktop-beta-*` 或 `codex/windows-desktop-*` 分支时运行，在三类原生环境中分别打包、验证并上传构建产物。工作流不会自动发布版本。
 
-生成文件：
+Windows 验证覆盖便携版解压、临时安装、运行和卸载。Mac 验证覆盖磁盘映像校验、只读挂载、应用签名完整性和可执行文件架构。
+`--smoke-test` 检查首页、Python 示例、健康状态、工具列表、助手参数校验和四类本地计算，不发送模型请求。构建选项 `--window-test` 另会打开安装后的 Windows 程序或挂载映像中的 Mac 应用，确认工作区加载后关闭。该选项需要图形会话。
+Linux 可运行无窗口验证，生成的 Linux 包仅供开发检查。
 
-- `desktop/dist/ChronoGeoLab/ChronoGeoLab.exe`
-- `desktop/dist/ChronoGeoLab-win32-AMD64.zip`（架构名称取决于构建机）
-
-分享整个 zip，接收方解压后双击 exe。**必须保留同目录中的 `_internal` 文件夹**；
-这是便携试用包，还不是安装程序或单文件 exe。
-接收方无需安装 Python、Node.js 或 Docker，但必须具备
-[Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)。
-Windows 版强制使用 Edge Chromium，避免回退到不能渲染现代 3D 地图的旧引擎。
-
-也可推送代码后，在 GitHub Actions 手动运行 **Windows desktop bundle** 工作流，
-完成后下载 `ChronoGeoLab-Windows-x64` 构建产物。工作流不自动发布 Release。
-
-## 本地开发与验证
-
-构建前端后，可直接运行桌面入口或无窗口自检：
-
-```powershell
-uv run --project desktop --locked python desktop/main.py
+```sh
 uv run --project desktop --locked python desktop/main.py --smoke-test
+uv run --project desktop --locked python desktop/main.py
 ```
 
-Linux 也可运行构建脚本验证打包，但产物是 Linux 可执行文件，无法生成 Windows exe。
-Linux 上显示窗口还需安装 pywebview 支持的 GTK/WebKit 或 Qt 图形环境；无窗口自检不需要它们。
-桌面依赖使用独立虚拟环境和 `desktop/uv.lock`，不修改后端运行环境。
-
-日志位于 Windows 的 `%LOCALAPPDATA%/ChronoGeoLab/desktop.log`，
-道路缓存和 WebView 数据也保存在该用户目录。Linux 对应 `~/.local/share/ChronoGeoLab/`。
-启动失败时先看日志；Windows 窗口模式还会显示错误提示。
-
-## 首次交付检查
-
-打包脚本自检覆盖真实可执行文件中的静态首页、健康检查、工具列表和四类工具的离线示例计算，
-不能替代 Windows 图形环境验收。首次交付应在没有 Python/Node/Docker 的 Windows 机器上检查：
-
-- 打开地图、旋转缩放 3D 视图。
-- 上传 CSV/GeoJSON，运行轨迹、棱柱、STKDE、时空立方体并导出结果。
-- 关闭窗口后可以重新打开；日志中没有缺失 DLL、PROJ 或 GDAL 数据错误。
-- 中文路径和文件名可用；缺少 WebView2 时提示可理解。
-
-底图和在线道路查询仍需联网。完整离线地图、安装向导、代码签名和自动升级尚未包含。
+建议实机试用时再检查 3D 地图旋转缩放、中文路径导入、地图和报告下载、项目恢复及重启。发生问题时可查看上述目录中的 `desktop.log`。

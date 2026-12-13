@@ -137,32 +137,15 @@ build a Space-Time Prism from it.
    ![Select the home location as the start anchor](/getting-started/select-home-anchor.png)
    ![Select an activity stay as the end anchor](/getting-started/select-end-anchor.png)
 
-2. **Configure.** Click **Build Space-Time Prism**. The right panel opens on
-   **Classic** for unrestricted travel. Choose **Network-based** for travel
-   along connected roads. **Network + Hull** snaps the anchors to those
-   roads without deducting access time and adds a 3D shell.
-   This example uses **Original**, driving and **Free-flow** speeds.
+2. **Configure.** Click **Build Space-Time Prism**. Choose a travel mode, minimum activity time and number of slices. Use OpenStreetMap or upload connected WGS84 road lines. The example below uses a small two-way street grid.
 
-   ![Space-Time Prism settings](/getting-started/stp-tool-setting.png)
+   ![Network + Hull parameters](/getting-started/stp-tool-setting.png)
 
-3. **Build.** Click **Start Building**. Classic shows a continuous prism with
-   an elliptical ground projection. Network-based shows reachable roads and
-   their time windows. In Network + Hull, toggle **3D convex hull** to compare
-   the shell with the road slices. Original includes a potential dwell-time heat map.
+3. **Build.** Click **Start Building**. The ground layer shows reachable roads and the translucent hull wraps the road slices. Hover over a road for the arrival, departure and available dwell time at each endpoint. Toggle **3D convex hull** to inspect the roads underneath.
 
-   For driving or transit in either network model, **Road detail** reduces
-   clutter on dense networks. Choose **Main roads** for a lighter view or
-   **All roads (slower)** to inspect local streets without rebuilding.
+   ![Network + Hull with reachable roads](/getting-started/stp-result.png)
 
-   ![Space-Time Prism result](/getting-started/stp-result.png)
-
-4. **Take a closer look.** In Classic, Network-based and Network + Hull, use **Display** in
-   the result panel. Select **Single slice** to play through time or **Focused
-   3D view** to adjust the vertical scale. Use **Export prism GeoJSON** to
-   save the calculation. In Original, click **Focused 3D View** at the bottom-left of the
-   map. It zooms in on the prism and shows the potential path area at each time
-   slice between the anchors. Right-click and drag to change the viewing angle,
-   or press play to animate the prism over time.
+4. **Explore and export.** Choose **Single slice** to play through the trip. **Focused 3D view** lets you adjust the vertical scale. **Export prism GeoJSON** saves reachable roads, endpoint time windows, timed slices and anchors.
 
    ![Focused 3D View](/getting-started/stp-focused.png)
 

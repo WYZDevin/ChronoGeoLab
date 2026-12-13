@@ -1,4 +1,4 @@
-"""Continuous, directed road prisms. The original GPS prism is independent."""
+"""Continuous road time windows for the Network + Hull prism."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import geopandas as gpd
 import numpy as np
 from shapely import Point, intersects, linestrings, multilinestrings
 
-from .classic import EPS
 from .network_prism import (
     _anchor_ellipse_bbox,
     _intersect_bbox,
@@ -20,12 +19,20 @@ from .network_prism import (
     _trajectory_points,
     _validate_road_extent,
 )
-from .ppa_engine import bounded_dijkstra, fetch_or_cache_osm_roads, make_mode_profile
+from .ppa_engine import (
+    bounded_dijkstra,
+    extent_area_km2,
+    fetch_or_cache_osm_roads,
+    make_mode_profile,
+)
 from .ppa_engine.graph_build import Graph, build_road_graph
+from .ppa_engine.osm_cache import osm_cache_note
 from .ppa_engine.profiles import parse_maxspeed_kmh
 from .ppa_engine.snap import EdgeIndex, snap_origin_to_graph
 from .ppa_engine.speed_adjust import resolve_speed_factor
 from .road_network import _auto_utm_crs
+
+EPS = 1e-6
 
 # Display metadata only. Keep ramps at the same tier as their parent road.
 _ROAD_TIERS = {
@@ -35,13 +42,11 @@ _ROAD_TIERS = {
 
 
 def _road_tier(graph, edge):
-    if edge < 0:
-        return 0  # access to either anchor
     highway = (graph.edge_highway[edge] or "").lower().removesuffix("_link")
     return _ROAD_TIERS.get(highway, 4)
 
 
-def _roads(p1, p2, opts, profile, cutoff, area):
+def _roads(p1, p2, opts, profile, cutoff, area, warnings):
     cap = opts.get("maxAnalysisAreaKm2")
     if opts.get("roadNetworkData") is not None:
         roads = _load_road_network_gdf({"roadNetworkData": opts["roadNetworkData"]})
@@ -59,22 +64,33 @@ def _roads(p1, p2, opts, profile, cutoff, area):
         pad = profile.max_snap_m / 110_000
         dx = pad / max(0.1, math.cos(math.radians((p1["lat"] + p2["lat"]) / 2)))
         box = box[0] - dx, box[1] - pad, box[2] + dx, box[3] + pad
-        if opts.get("prismMode") == "network-hull":
-            # Free snaps can shorten the distance between the foci. In a tight
-            # corridor the resulting lateral reach can exceed the snap padding.
-            # By the triangle inequality the two offsets add at most 2r to
-            # the ellipse's string length. This changes only the download box.
-            extra = 2 * profile.max_snap_m / (bound.max_speed_kmh / 3.6)
-            west, south, east, north = _anchor_ellipse_bbox(
-                p1, p2, bound, cutoff + extra, safety=1.05
-            )
-            box = min(box[0], west), min(box[1], south), max(box[2], east), max(box[3], north)
+        # Free snaps can shorten the distance between the foci. In a tight
+        # corridor the resulting lateral reach can exceed the snap padding.
+        # By the triangle inequality the two offsets add at most 2r to
+        # the ellipse's string length. This changes only the download box.
+        extra = 2 * profile.max_snap_m / (bound.max_speed_kmh / 3.6)
+        west, south, east, north = _anchor_ellipse_bbox(
+            p1, p2, bound, cutoff + extra, safety=1.05
+        )
+        box = min(box[0], west), min(box[1], south), max(box[2], east), max(box[3], north)
         if area is not None:
             box = _intersect_bbox(box, area.bounds)
             if box is None:
                 raise ValueError("The selected anchors lie outside the research area.")
+            warnings.append(
+                f"Clipped OSM download extent to the research area "
+                f"({extent_area_km2(box):.1f} km²)."
+            )
         _validate_road_extent(box, profile.mode, cap)
-        roads = fetch_or_cache_osm_roads(box, f"directed-{profile.mode}")
+        source = []
+        roads = fetch_or_cache_osm_roads(box, f"directed-{profile.mode}", source_out=source)
+        if roads is None:
+            raise ValueError(
+                "OSM coverage is incomplete — missing road data could not be downloaded."
+            )
+        note = osm_cache_note(roads, source[0] if source else "")
+        if note:
+            warnings.append(note)
     else:
         roads = None
     if roads is None or roads.empty:
@@ -127,7 +143,7 @@ def _costs(tags, profile):
     )
 
 
-def _split_graph(graph, snaps, anchors, costs, factor, access_speed):
+def _split_graph(graph, snaps, costs, factor):
     """Split each snapped edge once, even when both anchors share its interior."""
     cuts = defaultdict(dict)
     ids = []
@@ -138,7 +154,7 @@ def _split_graph(graph, snaps, anchors, costs, factor, access_speed):
         graph.ys.append(y)
         return len(graph.xs) - 1
 
-    for i, (snap, anchor) in enumerate(zip(snaps, anchors, strict=True)):
+    for snap in snaps:
         e, f = snap.edge_id, snap.fraction
         if f < 1e-10:
             n = graph.edge_u[e]
@@ -148,11 +164,6 @@ def _split_graph(graph, snaps, anchors, costs, factor, access_speed):
             if f not in cuts[e]:
                 cuts[e][f] = node(snap.snap_x, snap.snap_y)
             n = cuts[e][f]
-        if access_speed is not None and snap.distance_m > EPS:
-            original = node(*graph.wgs84_to_metric.transform(anchor["lng"], anchor["lat"]))
-            u, v = (original, n) if i == 0 else (n, original)
-            edges.append((u, v, snap.distance_m / access_speed, math.inf, -1 - i))
-            n = original
         ids.append(n)
 
     # This graph belongs to just this request. Never mutate the legacy graph cache.
@@ -240,8 +251,7 @@ def _features(graph, edges, candidates, da, db, budget, activity, area):
             times = [t for t, ok in zip(times, keep, strict=True) if ok]
             xy = xy[keep]
         if times:
-            on_road = [t[4] >= 0 for t in times]
-            length += float(np.linalg.norm(xy[:, 1] - xy[:, 0], axis=1)[on_road].sum())
+            length += float(np.linalg.norm(xy[:, 1] - xy[:, 0], axis=1).sum())
             chunks.append(
                 {
                     "geometry": multilinestrings(lines),
@@ -276,7 +286,8 @@ def directed_outputs(p1, p2, budget, activity, opts, data, time_field):
         profile = replace(profile, excluded=make_mode_profile("driving").excluded)
     cutoff = budget - activity
     area = _research_area_geom(opts.get("_researchArea"))
-    roads = _roads(p1, p2, opts, profile, cutoff, area)
+    warnings = []
+    roads = _roads(p1, p2, opts, profile, cutoff, area, warnings)
     keys = {
         "highway",
         "junction",
@@ -330,24 +341,12 @@ def directed_outputs(p1, p2, budget, activity, opts, data, time_field):
         window_mid_ms=(p1["timestamp"] + p2["timestamp"]) / 2,
         anchor_lon=p1["lng"],
     )
-    # Network + Hull starts and ends directly at the split vertices. Skipping
-    # the connectors also keeps off-road geometry out of cuts and exports.
-    access_speed = None
-    if opts["prismMode"] != "network-hull":
-        access_speed = (profile.default_kmh if mode == "custom" else min(5, 5 * factor)) / 3.6
-    (start, end), edges, reverse = _split_graph(
-        graph, snaps, anchors, [costs[i] for i in ids], factor, access_speed
-    )
-    endpoints = None
-    if access_speed is None:
-        endpoints = [
-            graph.metric_to_wgs84.transform(graph.xs[i], graph.ys[i]) for i in (start, end)
-        ]
+    (start, end), edges, reverse = _split_graph(graph, snaps, [costs[i] for i in ids], factor)
+    endpoints = [graph.metric_to_wgs84.transform(graph.xs[i], graph.ys[i]) for i in (start, end)]
     da, ca = bounded_dijkstra(graph, [(start, 0)], cutoff + EPS)
     if not math.isfinite(da[end]):
-        detail = " including access to both roads" if access_speed is not None else ""
         raise ValueError(
-            f"No directed route fits the travel budget{detail}. "
+            "No directed route fits the travel budget. "
             "Check the travel mode, anchor order, time window and minimum activity."
         )
     db, cb = bounded_dijkstra(reverse, [(end, 0)], cutoff + EPS)
@@ -356,14 +355,15 @@ def directed_outputs(p1, p2, budget, activity, opts, data, time_field):
         rows.append(
             {
                 "_dataset_type": "network-pna",
-                "geometry": Point(endpoints[0]) if endpoints else Point(p1["lng"], p1["lat"]),
+                "geometry": Point(endpoints[0]),
                 "windows_sec": [[0, budget]],
             }
         )
     if not rows:
         raise ValueError("No feasible road intervals inside the research area.")
     out = gpd.GeoDataFrame(rows, crs=4326)
-    warnings = [note] if note else []
+    if note:
+        warnings.append(note)
     if mode == "transit":
         warnings.append("Transit is a road proxy at 30 km/h before adjustment, without schedules.")
     out.attrs["warnings"] = warnings
@@ -373,6 +373,6 @@ def directed_outputs(p1, p2, budget, activity, opts, data, time_field):
         "network_length_m": length,
         "snap_a_m": snaps[0].distance_m,
         "snap_b_m": snaps[1].distance_m,
-        "access_sec": sum(s.distance_m for s in snaps) / access_speed if access_speed else 0.0,
+        "access_sec": 0.0,
     }
     return [out], metrics, endpoints

@@ -144,7 +144,7 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
       const context = bindContext(store.getState(), source);
       const previous = commands.previousAction();
       const action = stays === undefined && previous ? previous : preset(context.fields, !!stays);
-      setReview({ context, action });
+      setReview({ context: stays === undefined ? { ...context, focusId: last?.focusId } : context, action });
     } catch (e) {
       setError(message(e));
     }
@@ -241,6 +241,7 @@ export function AssistantPanel({ active, focusOpenRouter, onKeyFocused, onBack, 
         {!analysisTools.length && <p role="status" className="text-warning">Analysis needs the GIS backend. Check Settings for the connection status.</p>}
         {source && last && <section className="rounded-md bg-success-surface p-3">
           <h3 className="flex items-center gap-2 font-semibold text-success"><CheckCircle2 size={16} /> Last map result</h3>
+          {last.focusId && <p className="break-words text-label">Selected ID · {last.focusId}</p>}
           <p role="status" className="my-2 font-medium text-foreground">
             {last.summary.gridCells === null
               ? `${last.summary.tracks} ${last.summary.tracks === 1 ? 'track' : 'tracks'} · ${last.summary.points.toLocaleString()} trajectory points`

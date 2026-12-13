@@ -5,11 +5,23 @@ from flask import Blueprint, Response, jsonify, request
 from pydantic import ValidationError
 
 from . import __version__
-from .models import ErrorResponse, ExecuteRequest, ExecutionMetadata, HealthResponse, ListToolsResponse
+from .models import (
+    ErrorResponse,
+    ExecuteRequest,
+    ExecutionMetadata,
+    HealthResponse,
+    ListToolsResponse,
+)
+from .openapi import analysis_openapi
 from .tool_registry import registry
 from .utils import build_response, filter_to_research_area, gdf_to_geojson, geojson_to_gdf
 
 api = Blueprint("api", __name__, url_prefix="/api/v1")
+
+
+@api.get("/openapi.json")
+def openapi_spec() -> Response:
+    return jsonify(analysis_openapi(request.base_url.rsplit("/", 1)[0]))
 
 
 @api.route("/health", methods=["GET"])

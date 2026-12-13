@@ -1,5 +1,3 @@
-// Shared by the original focused view and Network + Hull. The two models
-// supply different road sections but use the same surface construction.
 /** Convex hull of 2D points (Andrew's monotone chain), CCW without repeated last point. */
 export function convexHull(pts: [number, number][]): [number, number][] {
   const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);

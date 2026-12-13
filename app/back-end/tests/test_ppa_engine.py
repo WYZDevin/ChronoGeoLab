@@ -346,3 +346,19 @@ class TestOSMCache:
             (-0.01, -0.01, 0.02, 0.02), "walking", fetch_fn=bad_fetch,
         )
         assert out is None
+
+
+def test_graph_cache_invalidates_when_osm_speed_tags_change():
+    roads = gpd.GeoDataFrame.from_features(_make_grid_road_network()["features"], crs=4326)
+    roads["maxspeed"] = "20"
+    clear_cache()
+    try:
+        profile = make_mode_profile("driving")
+        graph, _ = get_or_build_graph(roads, "EPSG:32633", profile)
+        updated = roads.copy()
+        updated["maxspeed"] = "40"
+        refreshed, _ = get_or_build_graph(updated, "EPSG:32633", profile)
+        assert graph is not refreshed
+        assert graph.edge_cost_sec != refreshed.edge_cost_sec
+    finally:
+        clear_cache()

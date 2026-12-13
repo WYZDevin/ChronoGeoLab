@@ -4,6 +4,7 @@ import Papa from 'papaparse';
 import type { CubeQuality, CubeQualityPeriod } from '@/interfaces/cube-quality';
 import type { DataSource } from '@/stores/data-slice';
 import { backendApiService } from '@/services/backend-api-service';
+import { scopeTrajectory } from '@/services/analysis-scope';
 import { ensureLargeFile } from '@/services/large-file-cache';
 import { isLargeFileStub } from '@/services/persistence-service';
 import { Button } from './ui/button';
@@ -147,7 +148,7 @@ export function QualityReport({ report }: { report: CubeQuality }) {
         {person && <Timeline key={person.person} periods={person.timeline} />}
       </details>
       <Button variant="outline" size="sm" type="button" onClick={() => downloadQuality(report)}>
-        <Download /> Quality CSV · all people
+        <Download /> Quality CSV{report.people.length > 1 && ' · all people'}
       </Button>
     </div>
   );
@@ -178,7 +179,7 @@ export function QualityPreview({ source, time, options, disabled }: PreviewProps
       if (request.signal.aborted) return;
       const { userIdField, singlePerson, trackIdField, maxGapMinutes, observationStart,
         observationEnd, gapHandling, cubeMeasure } = options;
-      const result = await backendApiService.executeTool('space-time-cube', data, {
+      const result = await backendApiService.executeTool('space-time-cube', scopeTrajectory(data, options), {
         userIdField, singlePerson, trackIdField, maxGapMinutes, observationStart,
         observationEnd, gapHandling, cubeMeasure, qualityPreview: true,
       }, { time }, [source.id], undefined, request.signal);

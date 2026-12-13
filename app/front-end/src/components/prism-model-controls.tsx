@@ -4,9 +4,8 @@ import { NumberField } from './ui/number-field';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { updateParams, updatePrismView, type PrismParams } from '@/stores/prism-explorer-slice';
 import { setViewState, updateLayer } from '@/stores/map-slice';
-import { hasRoadDetail, isNetworkModel } from '@/interfaces/prism';
+import { hasRoadDetail } from '@/interfaces/prism';
 import type { PrismResult, PrismView } from '@/interfaces/prism';
-import { prismBoundaryColors } from '@/services/prism-geometry';
 import { formatPrismTime } from '@/utils/prism-time';
 import { prismCamera } from '@/services/prism-result';
 
@@ -17,35 +16,6 @@ export interface RoadFile {
 
 const field = 'field mt-1 block w-full';
 const button = 'flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-input bg-background px-2 text-label font-medium hover:bg-accent';
-const originalMode = ['road-network-stp', 'Original', 'Use the original road network, dwell surface and 3D sheets.'];
-const modes = [
-  ['classic', 'Classic', 'Travel freely in any direction at a fixed maximum speed.'],
-  ['network-based', 'Network-based', 'Follow connected roads, travel directions and access rules.'],
-  ['network-hull', 'Network + Hull', 'Wrap reachable roads in a 3D convex hull. Anchors snap to roads with no time deducted.'],
-  originalMode,
-];
-
-export function PrismModelPicker({ mode, onChange, disabled }: {
-  mode: string; onChange: (mode: string) => void; disabled: boolean;
-}) {
-  const current = modes.find(m => m[0] === mode) ?? originalMode;
-  return (
-    <fieldset disabled={disabled} className="@container space-y-1.5 text-xs">
-      <legend className="text-sm font-semibold text-foreground">Prism model</legend>
-      <div className="grid grid-cols-2 gap-1 rounded-md bg-sidebar p-1">
-        {modes.map(([value, label]) => (
-          <button key={value} type="button" aria-pressed={value === current[0]}
-            onClick={() => value !== current[0] && onChange(value)}
-            className="min-h-8 rounded-md px-1 text-label font-medium text-body hover:bg-muted aria-pressed:bg-accent aria-pressed:text-primary-hover aria-pressed:ring-1 aria-pressed:ring-primary aria-pressed:ring-inset">
-            {label}
-          </button>
-        ))}
-      </div>
-      <p className="text-muted-foreground">{current[2]}</p>
-    </fieldset>
-  );
-}
-
 function RoadSource({ roads, onChange }: { roads: RoadFile | null; onChange: (value: RoadFile | null) => void }) {
   const [error, setError] = useState('');
   const read = async (file?: File) => {
@@ -87,18 +57,17 @@ export function PrismModelParams({ params, budget, roads, onRoads }: {
   params: PrismParams; budget: number; roads: RoadFile | null; onRoads: (value: RoadFile | null) => void;
 }) {
   const dispatch = useAppDispatch();
-  const network = isNetworkModel(params.prismMode);
   const custom = params.speedMode === 'custom';
   const set = (values: Partial<PrismParams>) => dispatch(updateParams(values));
   return (
     <div className="space-y-3 text-label text-body">
       <label className="block">
-        {network ? 'Travel mode' : 'Maximum speed'}
+        Travel mode
         <select className={field} value={params.speedMode} onChange={e => set({ speedMode: e.target.value })}>
-          <option value="walking">{network ? 'Walking · road profile' : 'Walking · 5 km/h'}</option>
-          <option value="cycling">{network ? 'Cycling · road profile' : 'Cycling · 15 km/h'}</option>
-          <option value="transit">{network ? 'Transit · road proxy' : 'Transit · 30 km/h'}</option>
-          <option value="driving">{network ? 'Driving · road speeds' : 'Driving · 60 km/h'}</option>
+          <option value="walking">Walking · road profile</option>
+          <option value="cycling">Cycling · road profile</option>
+          <option value="transit">Transit · road proxy</option>
+          <option value="driving">Driving · road speeds</option>
           <option value="custom">Custom</option>
         </select>
       </label>
@@ -109,7 +78,7 @@ export function PrismModelParams({ params, budget, roads, onRoads }: {
             onValueChange={customSpeed => set({ customSpeed })} />
         </div>
       )}
-      {network && !custom && (
+      {!custom && (
         <>
           {params.speedMode === 'transit' && <p>Uses roads at 30 km/h before adjustment. No transit schedules.</p>}
           <label className="block">Speed adjustment
@@ -144,7 +113,7 @@ export function PrismModelParams({ params, budget, roads, onRoads }: {
         </div>
       </div>
       <p className="text-muted-foreground">Slice count controls the displayed and exported times. The projection stays the same.</p>
-      {network && <RoadSource roads={roads} onChange={onRoads} />}
+      <RoadSource roads={roads} onChange={onRoads} />
     </div>
   );
 }
@@ -189,15 +158,13 @@ export function PrismResultControls({ result }: { result: PrismResult }) {
   const layers = useAppSelector(s => s.map.layers);
   const [playing, setPlaying] = useState(false);
   const m = result.metrics;
-  const hull = m.prism_model === 'network-hull';
   const last = m.time_slices - 1;
   const clock = formatPrismTime(result.anchors[0].timestamp + m.total_budget_sec * 1000 * view.slice / last);
   const parts = layers.filter(l => l.type === 'prism');
-  const cones = parts.filter(l => l.config.prismPart === 'forward' || l.config.prismPart === 'backward');
   const change = (changes: Partial<PrismView>) => {
     dispatch(updatePrismView(changes));
     if (changes.focus !== undefined || changes.scale !== undefined) {
-      dispatch(setViewState(prismCamera(result, { ...view, ...changes }, cones.some(l => l.isVisible))));
+      dispatch(setViewState(prismCamera(result, { ...view, ...changes })));
     }
   };
   useEffect(() => {
@@ -213,22 +180,19 @@ export function PrismResultControls({ result }: { result: PrismResult }) {
     ['Fastest trip', minutes(m.shortest_path_sec)],
     ['Max. activity', minutes(m.max_activity_sec)],
     ['Min. activity', minutes(m.min_activity_sec)],
-    ...(m.network_length_m != null ? [
-      ['Reachable roads', (m.network_length_m / 1000).toFixed(2) + ' km'],
-      ...(hull ? [] : [['Access time', minutes(m.access_sec ?? 0)]]),
-      ['A / B to road', Math.round(m.snap_a_m!) + ' / ' + Math.round(m.snap_b_m!) + ' m'],
-      ['Speed factor', '×' + m.speed_factor!.toFixed(2)],
-    ] : [['Maximum speed', m.speed_kmh + ' km/h'], ['PPA area', (m.area_m2! / 1e6).toFixed(3) + ' km²']]),
+    ['Reachable roads', (m.network_length_m / 1000).toFixed(2) + ' km'],
+    ['A / B to road', Math.round(m.snap_a_m) + ' / ' + Math.round(m.snap_b_m) + ' m'],
+    ['Speed factor', '×' + m.speed_factor.toFixed(2)],
   ];
   return (
     <section aria-label="Prism result" className="space-y-3 text-label text-body">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-foreground">{modes.find(mode => mode[0] === m.prism_model)?.[1]} prism</h3>
+        <h3 className="text-sm font-semibold text-foreground">Network + Hull prism</h3>
         <span className="flex items-center gap-1 text-xs font-medium text-success"><CheckCircle2 className="size-4" /> Complete</span>
       </div>
       <p className="flex gap-1.5 items-center tabular-nums">
         {formatPrismTime(result.anchors[0].timestamp)} → {formatPrismTime(result.anchors[1].timestamp)} local time
-        {isNetworkModel(m.prism_model) && <span className="truncate">· {result.settings.roadSource}</span>}
+        <span className="truncate">· {result.settings.roadSource}</span>
       </p>
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-y py-3 tabular-nums">
         {stats.map(([label, value], i) => (
@@ -239,22 +203,14 @@ export function PrismResultControls({ result }: { result: PrismResult }) {
         ))}
       </dl>
       {result.warnings.map(w => <p key={w} className="text-amber-700 dark:text-amber-400">{w}</p>)}
-      {hull && (
-        <p className="rounded-md bg-blue-50 px-2.5 py-2 text-blue-900 dark:bg-blue-950 dark:text-blue-100">
-          The blue hull can span unreachable blocks. Calculations and exports use the road network.
-        </p>
-      )}
-      {!hull && view.mode === 'continuous' && (
-        <div className="flex flex-wrap gap-x-4 gap-y-1">
-          <span className="flex items-center gap-1.5"><span className="h-0.5 w-4" style={{ backgroundColor: 'rgb(' + prismBoundaryColors.earliest.slice(0, 3).join(',') + ')' }} />Earliest arrival</span>
-          <span className="flex items-center gap-1.5"><span className="h-0.5 w-4" style={{ backgroundColor: 'rgb(' + prismBoundaryColors.latest.slice(0, 3).join(',') + ')' }} />Latest departure</span>
-        </div>
-      )}
+      <p className="rounded-md bg-blue-50 px-2.5 py-2 text-blue-900 dark:bg-blue-950 dark:text-blue-100">
+        The blue hull can span unreachable blocks. Calculations and exports use the road network.
+      </p>
       <div className={hasRoadDetail(m) ? 'grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-3' : ''}>
         <label className="block">Display
           <select className={field} value={view.mode}
             onChange={e => { setPlaying(false); change({ mode: e.target.value as PrismView['mode'], slice: Math.floor(last / 2) }); }}>
-            <option value="continuous">{hull ? 'Continuous hull with road slices' : 'Continuous'}</option>
+            <option value="continuous">Continuous hull with road slices</option>
             <option value="slices">Time slices</option>
             <option value="single">Single slice</option>
           </select>
@@ -295,9 +251,6 @@ export function PrismResultControls({ result }: { result: PrismResult }) {
           <label key={layer.id} className="flex min-h-8 min-w-0 items-center gap-2">
             <input type="checkbox" checked={layer.isVisible} onChange={() => {
               dispatch(updateLayer({ id: layer.id, changes: { isVisible: !layer.isVisible } }));
-              if (cones.includes(layer)) {
-                dispatch(setViewState(prismCamera(result, view, cones.some(l => l === layer ? !l.isVisible : l.isVisible))));
-              }
             }} />
             <span className="h-2 w-2 rounded-full" style={{ backgroundColor: 'rgb(' + layer.color.join(',') + ')' }} />
             {layer.label}

@@ -6,6 +6,8 @@ Use the right panel to select a tool, configure its inputs and inspect the resul
 
 Open **Data** in the header, choose **Upload**, then select **GeoJSON File** or **CSV File**. For CSV, review the coordinate columns before importing. The same data dialog is accessible from the assistant and the empty tool list. See [Preparing Your Data](/guide/data-format) for supported formats.
 
+To back up your datasets, open **Data → Project actions → Export Project**. The JSON file includes all uploaded dataset records, including large GeoJSON files, and which datasets were selected. Use **Load Project** to restore the datasets in another browser. If an older backup is missing the records for a large dataset, re-export it from a browser that still has the data or upload the original GeoJSON again.
+
 ## Select a tool
 
 Search by name or filter the list by category. Each row shows the tool's output and where it runs.
@@ -24,9 +26,31 @@ When a tool requires an unavailable server, its row shows the reason. Choose **C
 2. Set the tool options. Units appear with their labels, and the information buttons describe individual settings. For grid-based tools, a cell size of **0** requests automatic sizing.
 3. Choose **Run Analysis**. A running server request shows elapsed time. **Cancel request** returns to configuration. Work already accepted by the server may finish there.
 
+## Choose one person or map a group
+
+In 3D Trajectory, Space-Time Kernel Density or Space-Time Cube, choose the
+column identifying each person. Under **Analysis scope**, keep **All IDs**
+for the complete dataset or choose **One ID** and pick a value. With more
+than 100 IDs, use the search box to find one. The same controls appear under
+**Group by** when reviewing an assistant plan.
+
+- **One ID** filters the input before analysis, including the quality preview
+  and both exposure requests. The original dataset and environmental grid
+  stay intact. Choosing a trip ID limits the run to that trip. For one person
+  with several trips, use their person ID and set **Track ID within person**
+  for the Cube's duration or exposure measures.
+- **All IDs** keeps the existing multi-person maps, time alignment, grid
+  measures, reports and exports. Hiding paths in the map legend changes only
+  the display. To compare participant groups or repeat analyses in Python,
+  see [Group analysis in Python](/guide/python-mcp#group-analysis-in-python).
+- Results and workflow history show the selected ID. A rerun restores the
+  same selection. A reusable preset remembers the preferred ID column and
+  leaves the individual choice to the current dataset. Changing datasets or
+  ID columns resets the scope to **All IDs**.
+
 ## Save and reuse a preset
 
-Choose **Save as preset** in Configure, in Results, or in Prism Explorer with **Network + Hull** selected. Give the settings a name, then choose it under **Presets** in the same tool whenever you want to reuse them. Review the filled-in form and choose **Run Analysis** or **Start Building** when ready.
+Choose **Save as preset** in Configure, in Results, or in Prism Explorer. Give the settings a name, then choose it under **Presets** in the same tool whenever you want to reuse them. Review the filled-in form and choose **Run Analysis** or **Start Building** when ready.
 
 Open **My Presets** from the tool list to edit any saved preset in its analysis form. **Update preset** saves the edited settings and name. **Save as new preset** creates a separate preset. Saved presets are available in the same browser after a reload and in the desktop app across launches.
 
@@ -39,3 +63,7 @@ The Results step shows feature counts, processing time, output datasets and any 
 Use **Locate** to frame the displayed result and **Export GeoJSON** to download its outputs. Expand **Configuration** to review the submitted settings. Choose **Edit settings** to change a parameter and run again, or **New Analysis** to return to the tool list. **Workflow History** can rerun a previous analysis while its dataset and execution mode are available.
 
 Use the [map controls and legend](/guide/map-controls) to tilt the view, animate temporal layers and inspect individual features.
+
+Choose **Export HTML** on the map to share the finished view and its layer data in one file. The recipient can open it in a browser while offline.
+
+Choose **Export PNG** to save a high-resolution image of the visible map for a slide or report.

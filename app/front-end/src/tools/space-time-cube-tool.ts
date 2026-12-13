@@ -75,6 +75,7 @@ export class SpaceTimeCubeTool implements SimpleTool {
       },
       {
         key: 'userIdField', type: 'field', label: 'Person / Trajectory ID Column',
+        note: 'Choose a column to map all IDs or focus on one.',
         description: 'Keep people separate. For presence measures choose a person ID and use a separate track ID for trips.',
         defaultValue: '', group: 'Analysis',
       },
