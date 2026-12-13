@@ -97,6 +97,7 @@ export class STKDETool implements SimpleTool {
       },
       {
         key: 'timeBreaks',
+        requires: 'showAxes',
         type: 'select',
         label: 'Z-Axis Time Labels Interval',
         description: 'How often to label the vertical time (Z) axis. "Auto" shows only the start and end times; the fixed intervals add evenly spaced tick labels.',

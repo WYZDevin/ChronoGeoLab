@@ -16,6 +16,11 @@ are detected, and what the output contains — see the
 
 ## Parameters
 
+Under **Optional settings**, turn on **Visualize Stay Points** to mark stops.
+Expand the indented **Stay detection** row to change how stops are detected.
+Turning off **Visualize Stay Points** hides those settings and keeps your edits
+if you turn it back on while configuring the same analysis.
+
 | Option | Default | Description |
 |--------|---------|-------------|
 | **Datetime Column** | — | Required. Field that stores each point's timestamp. Defines point order, the Z-axis height, time labels, animation, and exported `timestamp_ms` / `time_iso` values. |

@@ -85,7 +85,7 @@ export interface ToolOptionSchema {
   // Only show this option when another option currently holds one of the given
   // values (e.g. a duration input that only applies to one method).
   visibleWhen?: { key: string; oneOf: unknown[] };
-  // Disable this option until another option holds a truthy / non-empty value
+  // Show this option once another option holds a truthy / non-empty value
   // (e.g. an "align times" toggle that only applies once an ID column is picked).
   requires?: string;
 

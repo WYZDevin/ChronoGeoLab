@@ -1,19 +1,20 @@
 import { useState } from 'react';
 import { ChevronRight, Clock, Database, Monitor, Search, Server, ServerOff, Upload, X } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
-import { selectTool } from '@/stores/workflow-slice';
+import { selectTool, setSelectedDataSource } from '@/stores/workflow-slice';
 import type { SimpleTool } from '@/interfaces/simple-tool';
 import { toolRegistry } from '@/utils/tool-registry';
 import { resolveToolCapabilities } from '@/services/execution-resolver';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { ToolIcon } from './tool-icon';
+import { SampleTrip } from './sample-trip';
 import { PresetLibrary } from '../analysis-presets/preset-library';
 
 const summaries: Record<string, string> = {
-  'time-geography': 'Trace movement over time and identify stays along each path.',
-  stkde: 'Find concentrations of activity across space and time.',
-  'space-time-cube': 'Compare counts or exposure across grid cells and time slices.',
+  'time-geography': 'Follow a route over time and see where people stopped.',
+  stkde: 'Find activity hotspots and see when they form.',
+  'space-time-cube': 'Compare point counts, time spent or exposure across places and times.',
 };
 
 export default function ToolSelector({ onUpload, onSettings, checking }: {
@@ -36,6 +37,8 @@ export default function ToolSelector({ onUpload, onSettings, checking }: {
     .flatMap(id => tools.filter(tool => tool.id === id)).slice(0, 3);
   const remaining = filtered.filter(tool => !recent.includes(tool));
   const needsServer = tools.some(tool => resolveToolCapabilities(tool.id, backendAvailable, backendTools).isDisabled);
+  const offerSample = !hasData && !query && category === 'all' &&
+    !resolveToolCapabilities('time-geography', backendAvailable, backendTools).isDisabled;
 
   const row = (tool: SimpleTool) => {
     const caps = resolveToolCapabilities(tool.id, backendAvailable, backendTools);
@@ -65,24 +68,23 @@ export default function ToolSelector({ onUpload, onSettings, checking }: {
   return (
     <>
       <div className="panel-body">
-        <div className="space-y-3 border-b p-4">
-          <div className="relative">
+        {offerSample && <SampleTrip onSelect={source => {
+          dispatch(selectTool('time-geography'));
+          dispatch(setSelectedDataSource({ dataSourceId: source.id, data: source.data }));
+        }} />}
+        <div className="flex items-center gap-2 border-b px-4 py-3">
+          <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground" />
             <input className="field w-full pr-10 pl-9" aria-label="Search tools" placeholder="Search tools"
               value={search} onChange={e => setSearch(e.target.value)} />
             {search && <IconButton title="Clear search" className="absolute top-0 right-0" onClick={() => setSearch('')}><X /></IconButton>}
           </div>
-          <div className="flex flex-wrap justify-between gap-2">
-            <div role="group" aria-label="Tool categories" className="flex flex-wrap gap-1">
-              {categories.map(id => (
-                <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}
-                  className="min-h-8 rounded-md px-3 text-label font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-accent aria-pressed:text-primary-hover aria-pressed:ring-1 aria-pressed:ring-primary/35 aria-pressed:ring-inset">
-                  {id === 'all' ? 'All tools' : id[0].toUpperCase() + id.slice(1)}
-                </button>
-              ))}
-            </div>
-            <PresetLibrary />
-          </div>
+          <select aria-label="Tool categories" className="field text-label" value={category}
+            onChange={e => setCategory(e.target.value)}>
+            {categories.map(id => <option key={id} value={id}>
+              {id === 'all' ? 'All tools' : id[0].toUpperCase() + id.slice(1)}
+            </option>)}
+          </select>
         </div>
         {needsServer && !checking && (
           <div role="status" className="flex items-center gap-2 bg-warning-surface px-4 py-3 text-xs text-warning">
@@ -105,7 +107,8 @@ export default function ToolSelector({ onUpload, onSettings, checking }: {
         )}
       </div>
       <div className="panel-actions">
-        <Button className="w-full" variant={hasData ? 'outline' : 'default'} onClick={onUpload}>
+        <PresetLibrary />
+        <Button className="h-8 flex-1" variant={hasData ? 'outline' : 'default'} onClick={onUpload}>
           {hasData ? <><Database /> Manage data</> : <><Upload /> Add data</>}
         </Button>
       </div>

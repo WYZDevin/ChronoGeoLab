@@ -2,6 +2,12 @@
 
 Use the right panel to select a tool, configure its inputs and inspect the result. The map stays visible throughout the workflow. The button at the far right of the header hides or shows the panel. Reopening it returns to the same step.
 
+## Try a sample trip
+
+With an empty workspace and the GIS server connected, choose **Try a sample trip**. This adds a simulated 30-minute walk to **Data** and opens **3D Trajectory** with `timestamp` selected. Choose **Run Analysis** to draw the path. Look for a vertical segment where the walker stopped and time kept passing.
+
+You can also open a tool first and choose **Use sample trip** under **Input data**. The sample follows the same auto-save setting as imported data. Remove it from **Data** when you finish.
+
 ## Import a dataset
 
 Open **Data** in the header, choose **Upload**, then select **GeoJSON File** or **CSV File**. For CSV, review the coordinate columns before importing. The same data dialog is accessible from the assistant and the empty tool list. See [Preparing Your Data](/guide/data-format) for supported formats.
@@ -18,10 +24,12 @@ For a [Space-Time Prism](/tools/space-time-prism), open **Start Prism Explorer**
 
 When a tool requires an unavailable server, its row shows the reason. Choose **Check connection** to open **Settings**, then **Check again** after the server is available. Your search and category stay selected.
 
+**Settings** also contains the default map style, color scheme and auto-save switch. Expand **Advanced settings** for the upload warning, debug mode and performance metrics.
+
 ## Configure and run
 
-1. Choose the input dataset. Check the **Datetime Column** when the tool uses time. The initial selection comes from the dataset's field names.
-2. Set the tool options. Units appear with their labels, and the information buttons describe individual settings. For grid-based tools, a cell size of **0** requests automatic sizing.
+1. Choose the input dataset. Check the **Datetime Column** suggested from the field names. For tracks from several people, choose an ID column to keep their paths separate. In Space-Time Cube, choose what each cube should show.
+2. Review **Optional settings** or leave the defaults in place. Expand **Grid and time** to change cell size or time slices, or **Map display** to adjust axes and ground layers. A cell size of **0** requests automatic sizing. Indented settings belong to the control above them. For example, turning on the 3D axes reveals the time label interval. In 3D Trajectory, turn on **Visualize Stay Points** to mark stops, then expand **Stay detection** directly below it to adjust the thresholds. Collapsing a group preserves your edits.
 3. Choose **Run Analysis**. A running server request shows elapsed time. **Cancel request** returns to configuration. Work already accepted by the server may finish there.
 
 ## Save and reuse a preset

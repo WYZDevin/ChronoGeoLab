@@ -82,14 +82,15 @@ docker run -d --name cgl-frontend -p 5173:80 yongzwu/chronogeolab-frontend:lates
 
 ## 第 3 步——打开应用
 
-访问 <http://localhost:5173>，你应该会看到 **ChronoGeoLab** 的主界面。
+访问 <http://localhost:5173>，在地图右侧找到 **Select Analysis Tool**（选择分析工具）面板。
 
-![初始页面](/getting-started/initial-page.png)
+没有数据文件也可以试用。在空工作区里点击 **Try a sample trip**，再点 **Run Analysis**，就能看到一段模拟的 30 分钟步行轨迹。高度代表时间，停下时轨迹会垂直上升。点 **New Analysis** 可回到工具列表。
+
+![空工作区中的示例行程入口](/getting-started/initial-page.png)
 
 ## 第 4 步——运行你的第一个时空分析
 
-我们将使用一个内置示例数据集：先把一条 GPS 轨迹可视化为 3D，
-再基于它构建时空棱柱（Space-Time Prism）。
+接下来，使用项目提供的 CSV 文件绘制一条三维 GPS 轨迹，再基于它构建时空棱柱（Space-Time Prism）。
 
 ### 将轨迹可视化为 3D
 
@@ -111,9 +112,9 @@ docker run -d --name cgl-frontend -p 5173:80 yongzwu/chronogeolab-frontend:lates
 
    ![选择 3D Trajectory 工具](/getting-started/select-tool.png)
 
-3. **检查日期时间列。** 应用会自动识别本示例中的 `dataTime` 列，
-   保持默认即可。该字段定义了垂直方向的时间轴；使用自己的数据时，
-   请选择存储时间戳的那一列。
+3. **检查日期时间列。** 在 **Input data** 中选择刚才上传的文件。应用会自动识别本示例中的 `dataTime` 列，
+   保持默认即可。该字段定义了垂直方向的时间轴。使用自己的数据时，
+   请选择存储时间戳的那一列。首次运行可以保留 **Optional settings** 中的默认值。
 
    ![检查日期时间列](/getting-started/tool-setting.png)
 
@@ -135,10 +136,10 @@ docker run -d --name cgl-frontend -p 5173:80 yongzwu/chronogeolab-frontend:lates
 2. **配置参数。** 点击 **Build Space-Time Prism** 打开右侧面板。默认的 **Classic**
    允许按给定的速度上限向任意方向移动。**Network-based** 沿有方向和通行限制的
    道路计算可达范围。**Network + Hull** 沿用相同的路网规则，将锚点吸附到
-   可通行道路上，不扣接入时间。下图使用 **Original** 模式，选择驾车和 **Free-flow**。
+   可通行道路上，不扣接入时间。展开 **Road network and speed** 可上传路网或调整速度。
    切换模式会保留两个锚点，方便用同一段时间比较结果。
 
-   ![时空棱柱设置](/getting-started/stp-tool-setting.png)
+   ![使用自定义路网的棱柱出行设置](/getting-started/prism-travel-settings.png)
 
 3. **生成棱柱。** 点击 **Start Building**。Classic 显示两个时间锥的交集和地面上的
    椭圆投影。Network-based 显示每段可达道路的最早到达和最晚离开时间。

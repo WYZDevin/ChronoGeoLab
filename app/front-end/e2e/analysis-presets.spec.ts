@@ -57,6 +57,7 @@ test('saves a draft, binds a different dataset without running, and edits or cop
   await page.getByLabel('Datetime Column').selectOption('timestamp');
   await page.getByLabel('User ID Column', { exact: true }).selectOption('person');
   await page.getByLabel('Visualize Stay Points', { exact: true }).check();
+  await page.getByText('Stay detection', { exact: true }).click();
   await page.getByLabel(minStay, { exact: true }).fill('5');
   await savePreset(page, 'Commute');
 
@@ -81,6 +82,7 @@ test('saves a draft, binds a different dataset without running, and edits or cop
   await page.getByRole('button', { name: 'New Analysis' }).click();
   await editPreset(page, 'Commute');
   await expect(page.getByLabel('Preferred datetime column')).toHaveValue('timestamp');
+  await page.getByText('Stay detection', { exact: true }).click();
   await page.getByLabel(minStay, { exact: true }).fill('7');
   await savePreset(page, 'Commute', 'Update preset');
   await page.getByRole('button', { name: /Workflow History/ }).click();
@@ -130,10 +132,11 @@ test('opens and updates a prism preset with the current anchors and road file ch
     type: 'Feature', properties: { highway: 'residential' },
     geometry: { type: 'LineString', coordinates: anchors.map(({ lng, lat }) => [lng, lat]) },
   }] };
+  await page.getByText('Road network and speed').click();
   await page.getByLabel('Road network GeoJSON').setInputFiles({
     name: 'local-roads.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(roads)),
   });
-  await expect(page.getByText('local-roads.geojson')).toBeVisible();
+  await expect(page.getByText('local-roads.geojson', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Start Building' }).click();
   await expect(page.getByRole('region', { name: 'Prism result' })).toBeVisible();
   await savePreset(page, 'Completed prism', 'Save as new preset');

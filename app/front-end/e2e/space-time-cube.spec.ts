@@ -47,8 +47,11 @@ async function configureCube(page: Page, scenario: 'grid' | 'missing' | 'partial
   await page.getByRole('button', { name: /No data source selected/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: /Test trajectory/ }).click();
   await page.locator('#datetime-column').selectOption('timestamp');
+  await page.getByText('Grid and time', { exact: true }).click();
   await page.locator('#option-timeSlices').fill('2');
+  await page.getByText('Map display', { exact: true }).click();
   await page.locator('#option-groundProjection').check();
+  await page.getByText('Environmental data', { exact: true }).click();
   await page.locator('#option-envDataset').selectOption('env');
   await page.locator('#option-envField').selectOption(scenario === 'dynamic' ? 'pm25' : 'noise');
 }
@@ -83,6 +86,7 @@ test('joins a cached grid locally, plays actual UTC slices and keeps earlier res
   await expect(page.getByRole('button', { name: 'Slice mode' })).toHaveAttribute('aria-pressed', 'false');
 
   await page.getByRole('button', { name: /Edit settings/ }).click();
+  await page.getByText('Grid and time', { exact: true }).click();
   await page.locator('#option-timeSlices').fill('1');
   await page.getByRole('button', { name: 'Run Analysis' }).click();
   await page.getByRole('button', { name: 'Append to existing map' }).click();
@@ -103,6 +107,7 @@ test('integrates local hourly readings, reports missing time and exports individ
   await page.locator('#option-observationStart').fill('2025-01-01T10:00');
   await page.locator('#option-observationEnd').fill('2025-01-01T13:00');
   await page.locator('#option-exposureUnit').selectOption('µg/m³');
+  await page.getByText('Exposure settings', { exact: true }).click();
   await page.locator('#option-exposureThreshold').fill('10');
   await page.locator('#option-envField').selectOption('');
   const run = page.getByRole('button', { name: 'Run Analysis' });

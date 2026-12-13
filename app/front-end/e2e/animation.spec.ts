@@ -117,12 +117,10 @@ test.describe('Tool Selection Workflow', () => {
     await page.getByText('3D Trajectory', { exact: true }).click();
     await page.getByText('No data source selected', { exact: true }).click();
     await page.getByRole('dialog').getByText('Test Trajectory', { exact: true }).click();
-    const option = (label: string) => page.locator('div.p-3').filter({
-      has: page.getByText(label, { exact: true }),
-    });
-    await option('Visualize Stay Points').getByRole('checkbox').check();
-    const distance = option('Departure Distance (meters)').getByRole('spinbutton');
-    const includeLast = option('Include Last Stay').getByRole('checkbox');
+    await page.getByLabel('Visualize Stay Points', { exact: true }).check();
+    await page.getByText('Stay detection', { exact: true }).click();
+    const distance = page.getByLabel('Departure Distance (meters)', { exact: true });
+    const includeLast = page.getByLabel('Include Last Stay', { exact: true });
     await expect(distance).toHaveValue('100');
     await expect(includeLast).not.toBeChecked();
     await distance.fill('50');
@@ -182,21 +180,16 @@ test.describe('Tool Selection Workflow', () => {
     await page.getByText('3D Trajectory', { exact: true }).click();
     await page.getByText('No data source selected', { exact: true }).click();
     await page.getByRole('dialog').getByText('Stay Regression', { exact: true }).click();
-    await page.locator('div.p-3').filter({ has: page.getByText('User ID Column', { exact: true }) })
-      .locator('select').selectOption('user');
-    await page.locator('div.p-3').filter({ has: page.getByText('Align Users by First Day (UTC)', { exact: true }) })
-      .getByRole('checkbox').check();
-    await page.locator('div.p-3').filter({ has: page.getByText('Show 2D Ground Path', { exact: true }) })
-      .getByRole('checkbox').check();
-    await page.locator('div.p-3').filter({ has: page.getByText('Visualize Stay Points', { exact: true }) })
-      .getByRole('checkbox').check();
-    await page.locator('div.p-3').filter({ has: page.getByText('Stay Location Field', { exact: true }) })
-      .locator('select').selectOption('location');
+    await page.getByLabel('User ID Column', { exact: true }).selectOption('user');
+    await page.getByLabel('Align Users by First Day (UTC)', { exact: true }).check();
+    await page.getByText('Map display', { exact: true }).click();
+    await page.getByLabel('Show 2D Ground Path', { exact: true }).check();
+    await page.getByLabel('Visualize Stay Points', { exact: true }).check();
+    await page.getByText('Stay detection', { exact: true }).click();
+    await page.getByLabel('Stay Location Field', { exact: true }).selectOption('location');
     await expect(page.getByText('Departure Distance (meters)', { exact: true })).toBeHidden();
     await expect(page.getByText('Include Last Stay', { exact: true })).toBeHidden();
-    await page.locator('div.p-3').filter({
-      has: page.getByText('Maximum Gap Between GPS Points (hours)', { exact: true }),
-    }).getByRole('spinbutton').fill('0.1');
+    await page.getByLabel('Maximum Gap Between GPS Points (hours)', { exact: true }).fill('0.1');
 
     const result = page.waitForResponse(response =>
       new URL(response.url()).pathname === '/api/v1/tools/time-geography/execute',

@@ -35,7 +35,8 @@ only the current prism and waits for you to build again.
 - **Time slices** defaults to 15, including A and B. Choose 2–30. This affects
   the sampled times for viewing and export and the smoothness of the hull.
   The underlying time windows and ground projection stay the same.
-- **Network data.** Use OpenStreetMap or load a WGS84 GeoJSON FeatureCollection
+- **Network data.** Keep OpenStreetMap or expand **Road network and speed**
+  (**Road network** for custom speed) to load a WGS84 GeoJSON FeatureCollection
   of LineStrings or MultiLineStrings. Roads must share vertices at junctions.
   Lines with no tags use the profile's default speed and allow both directions.
   Network-based includes travel between each anchor and its nearest usable

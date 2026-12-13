@@ -9,13 +9,13 @@ interface SwitchProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 
 const Switch = React.forwardRef<HTMLInputElement, SwitchProps>(
   ({ className, checked, onCheckedChange, ...props }, ref) => {
     return (
-      <label className="inline-flex items-center cursor-pointer">
+      <label className="relative inline-flex items-center cursor-pointer">
         <input
           type="checkbox"
           ref={ref}
           checked={checked}
           onChange={(e) => onCheckedChange?.(e.target.checked)}
-          className="sr-only peer"
+          className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0"
           {...props}
         />
         <div className={cn(

@@ -115,7 +115,7 @@ export function PresetControls({ toolId, selectedId, onApply, ...save }: SavePro
   const existing = presets.find(preset => preset.id === selectedId);
   return (
     <section className="space-y-2" aria-label="Analysis presets">
-      <label className="block text-label font-medium">Presets
+      {presets.length > 0 && <label className="block text-label font-medium">Presets
         <select className="field mt-1 w-full" value={existing?.id ?? ''} disabled={save.disabled}
           onChange={event => {
             const preset = presets.find(item => item.id === event.currentTarget.value);
@@ -124,7 +124,7 @@ export function PresetControls({ toolId, selectedId, onApply, ...save }: SavePro
           <option value="" disabled>Choose a preset</option>
           {presets.map(preset => <option value={preset.id} key={preset.id}>{preset.name}</option>)}
         </select>
-      </label>
+      </label>}
       <SavePresetButtons toolId={toolId} existing={existing} {...save} />
     </section>
   );

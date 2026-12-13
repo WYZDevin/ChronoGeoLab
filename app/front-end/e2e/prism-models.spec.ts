@@ -68,10 +68,11 @@ test('Classic and both road models share anchors and export full time windows', 
   await page.getByRole('button', { name: 'Network-based', exact: true }).click();
   await expect(panel).toHaveCount(0);
   await expect(page.getByLabel('Custom speed (km/h)')).toHaveValue('3.6');
+  await page.getByText('Road network', { exact: true }).click();
   await page.getByLabel('Road network GeoJSON').setInputFiles({
     name: 'junction.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(roads)),
   });
-  await expect(page.getByText('junction.geojson')).toBeVisible();
+  await expect(page.getByText('junction.geojson', { exact: true })).toBeVisible();
   await page.getByLabel('Min. activity (min)').fill('2');
   await build.click();
   await expect(panel.getByText('Network-based prism', { exact: true })).toBeVisible();
@@ -109,7 +110,7 @@ test('Classic and both road models share anchors and export full time windows', 
   }
   await page.getByRole('button', { name: 'Network + Hull', exact: true }).click();
   await expect(panel).toHaveCount(0);
-  await expect(page.getByText('junction.geojson')).toBeVisible();
+  await expect(page.locator('summary').filter({ hasText: 'junction.geojson' })).toBeVisible();
   await expect(page.getByLabel('Min. activity (min)')).toHaveValue('2');
   await build.click();
   await expect(panel.getByRole('heading', { name: 'Network + Hull prism' })).toBeVisible();
@@ -164,6 +165,7 @@ test('driving road detail changes the map without rebuilding or losing the side 
   const tagged = { ...roads, features: roads.features.map((f, i) => ({
     ...f, properties: { highway: i ? 'service' : 'primary' },
   })) };
+  await page.getByText('Road network and speed').click();
   await page.getByLabel('Road network GeoJSON').setInputFiles({
     name: 'drive.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(tagged)),
   });

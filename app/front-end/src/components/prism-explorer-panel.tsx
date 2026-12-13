@@ -411,19 +411,9 @@ export function PrismExplorerPanel({ onSettings }: { onSettings: () => void }) {
           const saved = prismMode === 'road-network-stp' ? originalSettings.current : newSettings.current;
           dispatch(updateParams({ ...saved, prismMode }));
         }} />
-        {params.prismMode === 'network-hull' && (
-          <>
-            <PresetControls toolId={PRISM_TOOL_ID} selectedId={presetId} disabled={mode === 'computing'} onApply={applyPreset}
-              onSaved={saved => dispatch(setPrismPreset({ id: saved.id, params }))}
-              getSettings={() => {
-                if (parametersForm.current && !parametersForm.current.reportValidity()) {
-                  throw new Error('Correct the highlighted values before saving the preset.');
-                }
-                return capturePrismPreset(params);
-              }} />
-            {presetError && <p role="alert" className="text-xs text-destructive">{presetError}</p>}
-          </>
-        )}
+        {!hasAnchors && <p className="text-label text-muted-foreground">
+          Pick two locations and times to explore where you could travel between them.
+        </p>}
         <hr />
         {/* Anchor status */}
         <div className="space-y-2">
@@ -491,8 +481,7 @@ export function PrismExplorerPanel({ onSettings }: { onSettings: () => void }) {
           )}
         </div>
 
-        {/* Divider */}
-        {hasAnchors && <hr className="border-gray-200 dark:border-gray-700" />}
+        <hr />
 
         {result && !isStale && (
           <button type="button" className="min-h-8 text-label font-medium text-primary-hover hover:underline"
@@ -505,9 +494,7 @@ export function PrismExplorerPanel({ onSettings }: { onSettings: () => void }) {
             event.preventDefault();
             void computePrism();
           }}>
-            <div className="text-sm font-semibold text-foreground">
-              Parameters
-            </div>
+            <h3 className="text-sm font-semibold text-foreground">Travel settings</h3>
 
             {analytical ? (
               <fieldset disabled={mode === 'computing'}>
@@ -526,6 +513,19 @@ export function PrismExplorerPanel({ onSettings }: { onSettings: () => void }) {
         )}
 
         {result && <PrismResultControls result={result} />}
+        {params.prismMode === 'network-hull' && (
+          <>
+            <PresetControls toolId={PRISM_TOOL_ID} selectedId={presetId} disabled={mode === 'computing'} onApply={applyPreset}
+              onSaved={saved => dispatch(setPrismPreset({ id: saved.id, params }))}
+              getSettings={() => {
+                if (parametersForm.current && !parametersForm.current.reportValidity()) {
+                  throw new Error('Correct the highlighted values before saving the preset.');
+                }
+                return capturePrismPreset(params);
+              }} />
+            {presetError && <p role="alert" className="text-xs text-destructive">{presetError}</p>}
+          </>
+        )}
       </div>
 
       {hasAnchors && showParameters && (

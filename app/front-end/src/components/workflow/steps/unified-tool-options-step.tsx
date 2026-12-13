@@ -5,6 +5,8 @@ import { setToolOptions, setSelectedDataSource, setFieldMapping, setExecutionMod
 import type { DataSource } from '../../../stores/data-slice';
 import { useResolvedCapabilities } from '@/services/execution-resolver';
 import { Button } from '../../ui/button';
+import { SettingsGroup } from '../../ui/settings-group';
+import { SampleTrip } from '../../toolbox/sample-trip';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '../../ui/dialog';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '../../ui/tooltip';
 import { DatasetSelector } from '../../dataset-selector';
@@ -22,6 +24,7 @@ import {
     type AnalysisPreset, type PresetPreferences,
 } from '@/services/analysis-presets';
 import {
+    type LucideIcon,
     Settings,
     ArrowRight,
     FileText,
@@ -31,7 +34,13 @@ import {
     Monitor,
     Server,
     AlertTriangle,
-    Clock,
+    Upload,
+    Grid2X2,
+    Layers,
+    Timer,
+    Leaf,
+    MapPin,
+    SlidersHorizontal,
     Info,
 } from 'lucide-react';
 
@@ -85,22 +94,51 @@ const InfoTooltip = ({ text }: { text: string }) => (
     </Tooltip>
 );
 
-// Group options by their `group` field, preserving first-appearance order of
-// both groups and the options within each. Untagged options collapse into a
-// single leading headerless section.
-const groupOptions = <T extends { group?: string }>(options: T[]) => {
-    const order: string[] = [];
-    const byGroup = new Map<string, T[]>();
-    options.forEach(opt => {
-        const group = opt.group ?? '';
-        if (!byGroup.has(group)) {
-            byGroup.set(group, []);
-            order.push(group);
+// Keep inputs that determine what is analyzed together. The schema remains
+// the source of defaults, dependencies and the options shown in Results.
+function sectionFor(option: ToolOptionSchema, dynamic: boolean) {
+    if (['cubeMeasure', 'userIdField', 'alignUserTime', 'singlePerson'].includes(option.key)) return 'Inputs';
+    if (option.key === 'showTrajectory') return 'Display';
+    if (option.group === 'Grid' || option.group === 'Time slicing') return 'Grid and time';
+    if (dynamic && ['envDataset', 'envField', 'exposureUnit'].includes(option.key)) return 'Inputs';
+    if (dynamic && option.group === 'Environmental exposure') return 'Exposure sampling';
+    return option.group || 'Tool options';
+}
+
+// Only nest dependent fields under a control in the same section. A cube
+// measure can affect whole sections without making them part of its input.
+function optionRows(items: ToolOptionSchema[]) {
+    const rows = new Map(items.map(option => [option.key, { option, children: [] as ToolOptionSchema[] }]));
+    for (const option of items) {
+        const owner = option.requires ?? option.sourceDatasetOptionKey ??
+            (option.key === 'exposureUnit' ? 'envDataset' :
+                option.visibleWhen?.key === 'timeSliceMethod' ? 'timeSliceMethod' : undefined);
+        const parent = owner && rows.get(owner);
+        if (parent) {
+            parent.children.push(option);
+            rows.delete(option.key);
         }
-        byGroup.get(group)!.push(opt);
-    });
-    return order.map(group => ({ group, items: byGroup.get(group)! }));
-};
+    }
+    return Array.from(rows.values());
+}
+
+function gridSummary(options: Record<string, unknown>) {
+    const grid = options.cellSizeMeters === 0 ? 'Auto grid' : `${options.cellSizeMeters} m cells`;
+    const count = options.timeSlices ?? options.nTimeSlices;
+    if (options.timeSliceMethod === 'fixed_duration') return `${grid} · ${options.sliceDurationHours} h per slice`;
+    if (count === 1) return `${grid} · 1 time slice`;
+    return `${grid} · ${count} ${options.timeSliceMethod === 'equal_count' ? 'equal-count slices' : 'equal intervals'}`;
+}
+
+function displaySummary(options: Record<string, unknown>) {
+    return [
+        options.showAxes ? '3D axes' : 'No axes',
+        options.showAxes && (options.timeBreaks === 'auto' ? 'Auto labels' : `Labels every ${options.timeBreaks}`),
+        options.show2D && 'Ground path',
+        options.groundProjection && 'Ground projection',
+        options.showTrajectory && '3D trajectory',
+    ].filter(Boolean).join(' · ');
+}
 
 function detectTimeMapping(source: DataSource): AttributeMapping {
     const detected = autoDetectFields(sourceFields(source));
@@ -206,12 +244,15 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
     const handleSelectDataSource = (ds: DataSource) => {
         if (ds.id !== selectedDataSourceId) {
             const detected = detectTimeMapping(ds);
-            if (preferences) {
-                const fields = rawToolOptions.filter(option => !option.sourceDatasetOptionKey);
-                const resolved = bindPresetFields(fields, preferences, options, ds, sources);
-                setOptions(current => ({ ...current, ...resolved.fields }));
-                if (preferences.time) detected.time = resolved.time;
-            }
+            // Do not keep a previous file's invisible ID or stay column.
+            const fields = rawToolOptions.filter(option => option.type === 'field' && !option.sourceDatasetOptionKey);
+            const names = sourceFields(ds);
+            const resolved = preferences && bindPresetFields(fields, preferences, options, ds, sources);
+            const replacements = resolved?.fields ?? Object.fromEntries(fields
+                .filter(field => !names.includes(String(options[field.key])))
+                .map(field => [field.key, field.defaultValue ?? '']));
+            setOptions(current => ({ ...current, ...replacements }));
+            if (preferences?.time && resolved) detected.time = resolved.time;
             dispatch(setFieldMapping(detected));
         }
         dispatch(setSelectedDataSource({
@@ -261,33 +302,40 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
         }
         dispatch(setExecutionMode(effectiveExecutionMode));
 
-        dispatch(setToolOptions(options));
+        // An invalid draft can become inactive when a parent switch changes.
+        // Keep it for editing, but never send an invalid number to the server.
+        const submitted = { ...options };
+        for (const option of rawToolOptions) {
+            if (numberErrors[option.key]) submitted[option.key] = option.defaultValue;
+        }
+        dispatch(setToolOptions(submitted));
         dispatch(setWorkflowPreset(appliedPreset ? { ...appliedPreset, settings: presetSettings() } : null));
         dispatch(proceedToVisualization());
     };
 
-    const renderOptionInput = (option: ToolOptionSchema) => {
+    const renderOptionInput = (option: ToolOptionSchema, controls?: string) => {
         const value = options[option.key] ?? option.defaultValue;
         const stringValue = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
-        // Hint shown when an unmet `requires` dependency disables this option
-        // (null when the option is enabled).
-        const requiresHint = requiresUnmet(option);
         const inputId = `option-${option.key}`;
         const label = (
-            <div className="flex items-center gap-1">
-                <label htmlFor={inputId} className="text-label font-medium text-body">{option.label}</label>
+            <div className="flex min-h-7 items-center gap-1">
+                <label htmlFor={inputId} className={option.key === 'visualizeStay'
+                    ? 'text-sm font-medium text-body' : 'text-label font-medium text-body'}>{option.label}</label>
                 {option.description && <InfoTooltip text={option.description} />}
+                {option.key === 'userIdField' && !presence && <span className="ml-auto text-xs text-muted-foreground">Optional</span>}
             </div>
         );
 
         switch (option.type) {
             case 'boolean':
                 return (
-                    <div key={option.key} className="flex items-center justify-between gap-3 p-3 py-1">
-                        <div>
+                    <div key={option.key} className="flex items-center gap-3">
+                        {option.key === 'visualizeStay' && <MapPin aria-hidden="true"
+                            className={`size-4 shrink-0 ${value ? 'text-primary' : 'text-muted-foreground'}`} />}
+                        <div className="flex-1">
                             {label}
-                            {requiresHint ? (
-                                <p className="text-xs text-warning mt-0.5">{requiresHint}</p>
+                            {option.key === 'visualizeStay' && !value ? (
+                                <p className="text-xs text-muted-foreground">Mark stops along the route</p>
                             ) : option.note && (
                                 <p className="text-xs text-muted-foreground mt-0.5">{option.note}</p>
                             )}
@@ -295,21 +343,18 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                         <input
                             id={inputId}
                             type="checkbox"
-                            checked={Boolean(value) && !requiresHint}
-                            disabled={!!requiresHint}
+                            aria-controls={controls}
+                            checked={Boolean(value)}
                             onChange={(e) => handleOptionChange(option.key, e.target.checked)}
-                            className="size-4 shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                            className="size-4 shrink-0 cursor-pointer"
                         />
                     </div>
                 );
 
             case 'number': {
                 return (
-                    <div key={option.key} className="p-3 pt-1">
+                    <div key={option.key}>
                         {label}
-                        {requiresHint && (
-                            <p className="text-xs text-warning mb-2 -mt-1">{requiresHint}</p>
-                        )}
                         <input
                             id={inputId}
                             type="number"
@@ -317,7 +362,6 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                             aria-invalid={!!numberErrors[option.key]}
                             aria-describedby={numberErrors[option.key] ? inputId + '-error' : undefined}
                             required={option.required !== false}
-                            disabled={!!requiresHint}
                             onChange={(e) => {
                                 const { value, valueAsNumber, validationMessage } = e.currentTarget;
                                 handleOptionChange(option.key, value === '' ? '' : valueAsNumber);
@@ -328,7 +372,7 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                             max={option.max}
                             step={option.step ?? 1}
                         />
-                        {!requiresHint && numberErrors[option.key] && (
+                        {numberErrors[option.key] && (
                             <p id={inputId + '-error'} className="mt-1 text-xs text-destructive" role="alert">
                                 {numberErrors[option.key]}
                             </p>
@@ -346,7 +390,7 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
 
             case 'string':
                 return (
-                    <div key={option.key} className="p-3 pt-1">
+                    <div key={option.key}>
                         {label}
                         <input
                             id={inputId}
@@ -361,7 +405,7 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
             case 'datetime':
                 // Native picker: no free-text date parsing, no format ambiguity.
                 return (
-                    <div key={option.key} className="p-3 pt-1">
+                    <div key={option.key}>
                         {label}
                         <input
                             id={inputId}
@@ -377,10 +421,11 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                 const hint = option.key === 'cubeMeasure'
                     ? cubeMeasureHelp(value, !!options.envDataset) : option.note;
                 return (
-                    <div key={option.key} className="p-3 pt-1">
+                    <div key={option.key}>
                         {label}
                         <select
                             id={inputId}
+                            aria-controls={controls}
                             aria-describedby={hint ? inputId + '-hint' : undefined}
                             value={stringValue}
                             onChange={(e) => handleOptionChange(option.key, e.target.value)}
@@ -400,10 +445,11 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
             case 'dataset': {
                 const needsDataset = preferences?.datasets.includes(option.key) && !sources[stringValue];
                 return (
-                    <div key={option.key} className="p-3 pt-1">
+                    <div key={option.key}>
                         {label}
                         <DatasetSelector
                             id={inputId}
+                            aria-controls={controls}
                             value={typeof value === 'string' ? value : ''}
                             onChange={datasetId => chooseAuxiliaryDataset(option.key, datasetId)}
                             placeholder={`Select ${option.label.toLowerCase()}...`}
@@ -427,37 +473,46 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                 const source = srcKey ? dataSources.find(ds => ds.id === options[srcKey]) : selectedDataSource;
                 const dataFields = sourceFields(source).filter(name => !name.startsWith('_') &&
                     !(dynamic && option.key === 'envField' && ['hour', 'timestamp'].includes(name)));
-                const emptyMsg = srcKey ? 'Select an environment dataset first' : 'Select a data source first';
+                const emptyMsg = source ? 'No matching columns in this dataset.' :
+                    srcKey ? 'Select an environment dataset first' : 'Select a data source first';
                 const preferred = preferences?.fields[option.key];
+                const placeholder = option.key === 'userIdField'
+                    ? presence ? 'Choose a person ID' : selectedToolId === 'time-geography' ? 'One path' : 'All points'
+                    : option.key === 'stayField' ? 'Detect stops from GPS points'
+                    : option.key === 'envField' ? dynamic ? 'Choose an indicator' : 'Detect a numeric field'
+                    : 'None';
                 return (
-                    <div key={option.key} className="p-3 pt-1">
+                    <div key={option.key}>
                         {label}
-                        {requiresHint ? (
-                            <p className="text-xs text-warning mb-2 -mt-1">{requiresHint}</p>
-                        ) : option.note && (
+                        {option.key !== 'userIdField' && option.note && (
                             <p className="text-xs text-muted-foreground mb-2 -mt-1">{option.note}</p>
                         )}
                         {!source && preferences ? (
                             <input id={inputId} className="field w-full" type="text" value={preferred?.name ?? ''}
-                                placeholder="Optional preferred column" disabled={!!requiresHint}
+                                placeholder="Optional preferred column"
                                 onChange={e => chooseField(option.key, e.currentTarget.value)} />
                         ) : dataFields.length === 0 ? (
                             <p className="text-xs text-muted-foreground">{emptyMsg}</p>
                         ) : (
                             <select
                                 id={inputId}
+                                aria-controls={controls}
                                 value={stringValue}
-                                disabled={!!requiresHint}
                                 onChange={e => chooseField(option.key, e.target.value, source)}
                                 className="field w-full"
                             >
-                                <option value="">{dynamic && option.key === 'envField' ? 'Choose an indicator' : '-- None --'}</option>
+                                <option value="">{placeholder}</option>
                                 {dataFields.map(name => (
                                     <option key={name} value={name}>{name}</option>
                                 ))}
                             </select>
                         )}
-                        {source && preferred && !dataFields.includes(stringValue) && !requiresHint && (
+                        {option.key === 'userIdField' && source && !stringValue && !preferred && !presence && (
+                            <p className="mt-1.5 text-xs text-muted-foreground">
+                                Use an ID to keep people’s tracks separate.
+                            </p>
+                        )}
+                        {source && preferred && !dataFields.includes(stringValue) && (
                             <div className="flex flex-wrap items-center gap-2 text-xs text-warning">
                                 Choose a column for the saved preference “{preferred.name}”.
                                 <Button type="button" size="sm" variant="link" onClick={() => chooseField(option.key, '', source)}>
@@ -492,35 +547,15 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
     const exposureError = dynamic && (!sources[String(options.envDataset)] || !options.envField ||
         ['hour', 'timestamp'].includes(String(options.envField)))
         ? 'Choose an environment dataset and indicator.' : '';
-    const presenceError = !presence ? '' :
-        !options.userIdField && !options.singlePerson ? 'Choose a person ID or confirm a single person.' :
+    const timeRangeError = !presence ? '' :
         Boolean(options.observationStart) !== Boolean(options.observationEnd) ? 'Provide both planned times or leave both blank.' :
         options.observationStart && String(options.observationStart) >= String(options.observationEnd) ?
             'Planned end must come after the start.' : '';
-    // Schema-driven conditional visibility: hide options whose visibleWhen
-    // condition doesn't match the current value (or default, before the
-    // options state is initialized) of the option they depend on.
-    const visibleWhenSatisfied = (option: (typeof rawToolOptions)[number]) => {
-        if (presence && option.key === 'singlePerson' && options.userIdField) return false;
-        const cond = option.visibleWhen;
-        if (!cond) return true;
-        const dep = rawToolOptions.find(o => o.key === cond.key);
-        const current = options[cond.key] ?? dep?.defaultValue;
-        return cond.oneOf.includes(current);
-    };
-    // Schema-driven enable/disable: an option with `requires` stays disabled
-    // until the option it points at holds a truthy / non-empty value. Returns a
-    // short hint to show while disabled, or null when the option is enabled.
-    const requiresUnmet = (option: (typeof rawToolOptions)[number]) => {
-        const reqKey = option.requires;
-        if (!reqKey) return null;
-        const dep = rawToolOptions.find(o => o.key === reqKey);
-        const current = options[reqKey] ?? dep?.defaultValue;
-        const satisfied = typeof current === 'string' ? current.trim() !== '' : Boolean(current);
-        if (satisfied) return null;
-        const label = dep?.label ?? reqKey;
-        return dep?.type === 'boolean' ? `Enable "${label}" first` : `Select a ${label} first`;
-    };
+    const hasOtherColumns = sourceFields(selectedDataSource).some(name => !name.startsWith('_') && name !== mapping.time);
+    const presenceError = presence && !options.userIdField && !options.singlePerson
+        ? hasOtherColumns ? 'Choose a person ID or confirm a single person.' : 'Confirm that the data covers one person.'
+        : timeRangeError;
+    // Hide inactive dependencies without losing edits when they become relevant again.
     const toolOptions = (selectedTool.id === 'space-time-prism'
         ? rawToolOptions.filter(option => {
             const visible = (prismAnalysisMode === 'interactive' ? PRISM_INTERACTIVE_OPTIONS : PRISM_PASTA_OPTIONS).has(option.key);
@@ -530,168 +565,180 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
             return true;
         })
         : rawToolOptions
-    ).filter(visibleWhenSatisfied);
+    ).filter(option => {
+        if (presence && option.key === 'singlePerson' && options.userIdField) return false;
+        if (option.requires) {
+            const value = options[option.requires];
+            if (typeof value === 'string' ? !value.trim() : !value) return false;
+        }
+        const cond = option.visibleWhen;
+        return !cond || cond.oneOf.includes(options[cond.key]);
+    });
     const effectiveExecutionMode = caps.effectivePolicy === 'hybrid' ? executionMode ?? caps.defaultMode : caps.defaultMode;
 
     const blocked = caps.isDisabled || (effectiveExecutionMode === 'backend' && !caps.canRunBackend);
-    const invalidNumber = toolOptions.some(option => !requiresUnmet(option) && numberErrors[option.key]);
+    const invalidNumber = toolOptions.find(option => numberErrors[option.key]);
     const needsTime = selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && !mapping.time;
-    const needsPresetInputs = !!preferences && toolOptions.some(option => {
-        if (requiresUnmet(option)) return false;
+    const missingPreference = (option: ToolOptionSchema) => {
+        if (!preferences) return false;
         const value = options[option.key];
         if (option.type === 'dataset') return preferences.datasets.includes(option.key) && !sources[String(value)];
         if (option.type !== 'field' || !preferences.fields[option.key]) return false;
         const source = option.sourceDatasetOptionKey ? sources[String(options[option.sourceDatasetOptionKey])] : selectedDataSource;
         return !sourceFields(source).includes(String(value));
+    };
+    const needsPresetInputs = toolOptions.some(missingPreference);
+    const nextStep = !selectedDataSource ? 'Choose input data to continue.' :
+        needsTime ? 'Choose a datetime column.' :
+        presenceError || exposureError ||
+        (needsPresetInputs ? 'Review the preset’s input selections.' : invalidNumber ? `Check ${invalidNumber.label}.` : '');
+
+    const sections = new Map<string, ToolOptionSchema[]>();
+    for (const option of toolOptions) {
+        if (option.key === 'exposureUnit' && !options.envDataset && !preferences) continue;
+        if (option.type === 'field' && !preferences && !options[option.key]) {
+            if (option.sourceDatasetOptionKey ? !options[option.sourceDatasetOptionKey] : !hasOtherColumns) continue;
+        }
+        const section = sectionFor(option, dynamic);
+        if (!sections.has(section)) sections.set(section, []);
+        sections.get(section)!.push(option);
+    }
+    const inputs = sections.get('Inputs');
+    sections.delete('Inputs');
+    const groupIssue = (items: ToolOptionSchema[]) => {
+        const invalid = items.find(item => numberErrors[item.key]);
+        const missing = items.find(missingPreference);
+        return invalid ? `Check ${invalid.label}` : missing ? `Choose ${missing.label}` : '';
+    };
+    const renderFields = (items: ToolOptionSchema[]) => optionRows(items).map(({ option, children }) => {
+        const stay = option.key === 'visualizeStay';
+        const childId = children.length ? `option-${option.key}-settings` : undefined;
+        const fields = children.map(child => renderOptionInput(child));
+        return (
+            <div key={option.key} role={stay ? 'group' : undefined} aria-label={stay ? 'Stay point settings' : undefined}>
+                {renderOptionInput(option, childId)}
+                {childId && (stay ? (
+                    <SettingsGroup nestedId={childId} title="Stay detection" issue={groupIssue(children)}
+                        summary={`At least ${options.minStayMinutes} min · ${options.stayField || `${options.stayDistanceThreshold} m threshold`}`}>
+                        {fields}
+                    </SettingsGroup>
+                ) : (
+                    <div id={childId} className="ml-2 mt-2 space-y-2 border-l-2 border-primary/35 pl-3">
+                        {fields}
+                    </div>
+                ))}
+            </div>
+        );
     });
+    const groupDetails: Record<string, { icon: LucideIcon; title: string; summary: string }> = {
+        'Grid and time': { icon: Grid2X2, title: 'Grid and time', summary: gridSummary(options) },
+        'Display': { icon: Layers, title: 'Map display', summary: displaySummary(options) },
+        'Environmental exposure': { icon: Leaf, title: 'Environmental data',
+            summary: sources[String(options.envDataset)]?.name ?? 'Add readings to color the cubes' },
+        'Trajectory quality': { icon: Timer, title: 'Edit gap and time settings',
+            summary: `${options.gapHandling === 'linear' ? 'Linear' : 'Strict'} · ${options.maxGapMinutes} min gap limit` },
+        'Exposure sampling': { icon: SlidersHorizontal, title: 'Exposure settings',
+            summary: `Match within ${options.maxMatchMeters} m · Steps up to ${options.sampleStepSeconds} s or ${options.sampleSpacingMeters} m` },
+    };
 
     return (
         <TooltipProvider delayDuration={200}>
         <div className="panel-body">
-            <div className="border-b p-4">
-                <PresetControls toolId={selectedTool.id} selectedId={appliedPreset?.id} onApply={applyPreset} getSettings={presetSettings}
-                    onSaved={saved => {
-                        setAppliedPreset(saved);
-                        setPreferences(saved.settings.preferences);
-                    }} />
-            </div>
             <section className="space-y-3 p-4">
-            <h3 className="font-semibold text-foreground">Input data</h3>
-            <Dialog open={dataSourceDialogOpen} onOpenChange={setDataSourceDialogOpen}>
-            <DialogTrigger asChild>
-            {/* Data Source — compact inline display with dialog picker */}
-            <button
-                type="button"
-                className={`w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-colors ${
-                    selectedDataSource
-                        ? 'bg-accent border-primary/40 hover:border-primary'
-                        : 'bg-sidebar border-dashed border-input hover:bg-accent'
-                }`}
-            >
-                <div className={`flex-shrink-0 w-8 h-8 rounded-md flex items-center justify-center ${
-                    selectedDataSource ? 'bg-accent text-primary-hover' : 'bg-muted text-muted-foreground'
-                }`}>
-                    <Database className="w-4 h-4" />
-                </div>
-                <div className="flex-1 min-w-0">
-                    {selectedDataSource ? (
-                        <>
-                            <p className="text-sm font-medium text-foreground truncate">
-                                {selectedDataSource.name}
-                            </p>
-                            <p className="text-xs text-primary-hover">
-                                {selectedDataSource.featureCount.toLocaleString()} features
-                            </p>
-                        </>
-                    ) : (
-                        <>
-                            <p className="text-sm font-medium text-muted-foreground">No data source selected</p>
-                            <p className="text-xs text-muted-foreground">Choose a dataset or import a file</p>
-                        </>
-                    )}
-                </div>
-                <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-            </button>
-
-            </DialogTrigger>
-                <DialogContent className="sm:max-w-md">
-                    <DialogHeader>
-                        <DialogTitle>Select Data Source</DialogTitle>
-                        <DialogDescription>
-                            Choose a dataset to analyze with {selectedTool.name}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="max-h-[60vh] overflow-y-auto -mx-2 px-2">
-                        {dataSources.length === 0 ? (
-                            <div className="text-center py-8 text-muted-foreground">
-                                <Database className="w-10 h-10 mx-auto mb-3 text-gray-300" />
-                                <p className="text-sm font-medium">No datasets available</p>
-                                <Button className="mt-3" onClick={() => {
-                                    setDataSourceDialogOpen(false);
-                                    onUpload();
-                                }}>Add data</Button>
-                            </div>
-                        ) : (
-                            <div className="space-y-2">
-                                {dataSources.map((ds) => {
-                                    const isSelected = ds.id === selectedDataSourceId;
+                <h3 className="font-semibold text-foreground">Input data</h3>
+                {dataSources.length === 0 ? (
+                    <>
+                        <p className="text-label text-muted-foreground">
+                            Start with a CSV or GeoJSON file of points with timestamps.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            <Button onClick={onUpload}><Upload /> Add data</Button>
+                            <SampleTrip compact onSelect={handleSelectDataSource} />
+                        </div>
+                    </>
+                ) : (
+                    <Dialog open={dataSourceDialogOpen} onOpenChange={setDataSourceDialogOpen}>
+                        <DialogTrigger asChild>
+                            <button type="button"
+                                className={`flex w-full items-center gap-3 rounded-md border p-3 text-left transition-colors ${
+                                    selectedDataSource ? 'border-primary/40 bg-accent hover:border-primary'
+                                        : 'border-dashed border-input bg-sidebar hover:bg-accent'
+                                }`}>
+                                <Database className="size-4 shrink-0 text-primary-hover" />
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate font-medium text-foreground" title={selectedDataSource?.name}>
+                                        {selectedDataSource?.name ?? 'No data source selected'}
+                                    </span>
+                                    <span className="block text-xs text-muted-foreground">
+                                        {selectedDataSource ? `${selectedDataSource.featureCount.toLocaleString()} features` : 'Choose a dataset'}
+                                    </span>
+                                </span>
+                                {selectedDataSource && <span className="text-xs font-medium text-primary-hover">Change</span>}
+                                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                            </button>
+                        </DialogTrigger>
+                        <DialogContent className="sm:max-w-md">
+                            <DialogHeader>
+                                <DialogTitle>Select Data Source</DialogTitle>
+                                <DialogDescription>Choose a dataset to analyze with {selectedTool.name}.</DialogDescription>
+                            </DialogHeader>
+                            <div className="max-h-[60vh] space-y-2 overflow-y-auto -mx-2 px-2">
+                                {dataSources.map(ds => {
+                                    const selected = ds.id === selectedDataSourceId;
                                     return (
-                                        <button
-                                            key={ds.id}
-                                            type="button"
-                                            onClick={() => handleSelectDataSource(ds)}
-                                            className={`w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-colors ${
-                                                isSelected
-                                                    ? 'bg-accent border-primary ring-1 ring-primary/30'
-                                                    : 'bg-background border-border hover:bg-sidebar'
-                                            }`}
-                                        >
-                                            <div className={`flex-shrink-0 w-8 h-8 rounded-md flex items-center justify-center ${
-                                                isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
+                                        <button key={ds.id} type="button" onClick={() => handleSelectDataSource(ds)}
+                                            className={`flex w-full items-center gap-3 rounded-md border p-3 text-left ${
+                                                selected ? 'border-primary bg-accent text-primary-hover' : 'hover:bg-sidebar'
                                             }`}>
-                                                {isSelected ? <Check className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
-                                            </div>
-                                            <div className="flex-1 min-w-0">
-                                                <p className={`text-sm font-medium truncate ${
-                                                    isSelected ? 'text-primary-hover' : 'text-foreground'
-                                                }`}>
-                                                    {ds.name}
-                                                </p>
-                                                <p className="text-xs text-muted-foreground">
-                                                    {ds.featureCount.toLocaleString()} features
-                                                    {ds.createdBy && <span className="ml-2 text-muted-foreground">via {ds.createdBy}</span>}
-                                                </p>
-                                            </div>
-                                            {isSelected && (
-                                                <span className="text-xs font-medium text-primary-hover flex-shrink-0">Selected</span>
-                                            )}
+                                            {selected ? <Check className="size-4 shrink-0" /> : <FileText className="size-4 shrink-0" />}
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block font-medium break-words">{ds.name}</span>
+                                                <span className="block text-xs text-muted-foreground">
+                                                    {ds.featureCount.toLocaleString()} features{ds.createdBy && ` via ${ds.createdBy}`}
+                                                </span>
+                                            </span>
+                                            {selected && <span className="text-xs font-medium">Selected</span>}
                                         </button>
                                     );
                                 })}
                             </div>
-                        )}
-                    </div>
-                </DialogContent>
-            </Dialog>
+                        </DialogContent>
+                    </Dialog>
+                )}
 
-            {/* Datetime Column Selector — shown when the tool uses time attributes */}
-            {!selectedDataSource && preferences && selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && (
-                <label className="block text-label font-medium">Preferred datetime column
-                    <input type="text" value={preferences.time?.name ?? ''} className="field mt-1 w-full"
-                        onChange={e => handleFieldMappingChange('time', e.currentTarget.value)} />
-                </label>
-            )}
-            {selectedDataSource && selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && (() => {
-                const fieldNames = sourceFields(selectedDataSource);
-                return (
+                {/* Datetime Column Selector — shown when the tool uses time attributes */}
+                {!selectedDataSource && preferences && selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && (
+                    <label className="block text-label font-medium">Preferred datetime column
+                        <input type="text" value={preferences.time?.name ?? ''} className="field mt-1 w-full"
+                            onChange={e => handleFieldMappingChange('time', e.currentTarget.value)} />
+                    </label>
+                )}
+                {selectedDataSource && selectedTool.attributeMapping?.time != null && prismAnalysisMode !== 'interactive' && (
                     <div className="space-y-1.5">
-                        <label htmlFor="datetime-column" className="flex items-center gap-2 text-label font-medium">
-                            <Clock className="w-4 h-4" />
-                            Datetime Column
-                        </label>
-                        <select id="datetime-column"
-                            value={mapping.time || ''}
-                            onChange={(e) => handleFieldMappingChange('time', e.target.value)}
-                            className="field w-full"
-                        >
-                            <option value="">-- Select datetime column --</option>
-                            {fieldNames.map(name => (
-                                <option key={name} value={name}>{name}</option>
-                            ))}
+                        <div className="flex items-center justify-between gap-2">
+                            <label htmlFor="datetime-column" className="text-label font-medium">Datetime Column</label>
+                            {mapping.time && mapping.time === detectTimeMapping(selectedDataSource).time && (
+                                <span className="flex items-center gap-1 text-xs text-success">
+                                    <Check className="size-3.5" /> Auto-detected
+                                </span>
+                            )}
+                        </div>
+                        <select id="datetime-column" value={mapping.time || ''} className="field w-full"
+                            onChange={e => handleFieldMappingChange('time', e.target.value)}>
+                            <option value="">Choose the timestamp field</option>
+                            {sourceFields(selectedDataSource).map(name => <option key={name} value={name}>{name}</option>)}
                         </select>
-                        {mapping.time && (
-                            <p className="text-xs text-success flex items-center gap-1">
-                                <Check className="w-3 h-3" />
-                                Using &ldquo;{mapping.time}&rdquo; as the time reference
-                            </p>
-                        )}
                         {!mapping.time && preferences?.time && <p className="text-xs text-warning">
                             Choose a datetime column for the saved preference “{preferences.time.name}”.
                         </p>}
                     </div>
-                );
-            })()}
-
+                )}
+                {inputs && renderFields(inputs)}
+                {selectedToolId === 'time-geography' && selectedDataSource && mapping.time && !hasOtherColumns && (
+                    <p className="text-label text-muted-foreground">
+                        The path rises as time passes. Look for a vertical stretch where movement stopped.
+                    </p>
+                )}
             </section>
             {caps.effectivePolicy === 'hybrid' && (
                 <section className="space-y-2 border-t p-4">
@@ -710,27 +757,44 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                     </div>
                 </section>
             )}
-            {groupOptions(toolOptions).map(({ group, items }) => (
-                <section key={group || '_ungrouped'} className="border-t px-1 pb-2">
-                    <h3 className="px-3 pt-3 pb-1 font-semibold text-foreground">{group || 'Tool options'}</h3>
-                    {presence && group === 'Trajectory quality' ? <>
-                        {items.filter(option => option.key === 'singlePerson').map(renderOptionInput)}
-                        <details className="mx-3 mb-2" open={!!preferences?.fields.trackIdField}>
-                            <summary className="cursor-pointer py-2 text-xs font-medium text-primary-hover">
-                                {options.gapHandling === 'linear' ? 'Linear' : 'Strict'} · {String(options.maxGapMinutes)} min · Edit gap and time settings
-                            </summary>
-                            {items.filter(option => option.key !== 'singlePerson').map(renderOptionInput)}
-                        </details>
-                    </> : items.map(renderOptionInput)}
-                    {presence && group === 'Trajectory quality' && selectedDataSource && (
-                        <QualityPreview
-                            key={JSON.stringify([selectedDataSource.id, mapping.time, options.userIdField,
-                                options.cubeMeasure, ...items.map(item => options[item.key])])}
-                            source={selectedDataSource} time={mapping.time ?? ''} options={options}
-                            disabled={blocked || needsTime || invalidNumber || !!presenceError || needsPresetInputs} />
-                    )}
-                </section>
-            ))}
+            <section className="border-t px-4">
+                <h3 className="pt-4 font-semibold text-foreground">Optional settings</h3>
+                <div className="divide-y">
+                    {Array.from(sections, ([group, items]) => {
+                        const fields = renderFields(items);
+                        const details = groupDetails[group];
+                        if (!details) return (
+                            <div key={group} className="space-y-3 py-3">
+                                {group !== 'Stay points' && <h4 className="font-medium">{group}</h4>}
+                                {fields}
+                            </div>
+                        );
+                        const quality = group === 'Trajectory quality';
+                        const issue = groupIssue(items) || (quality ? timeRangeError : '');
+                        return (
+                            <div key={group}>
+                                <SettingsGroup {...details} issue={issue}>
+                                    {fields}
+                                </SettingsGroup>
+                                {quality && selectedDataSource && (
+                                    <QualityPreview
+                                        key={JSON.stringify([selectedDataSource.id, mapping.time, options.userIdField,
+                                            options.singlePerson, options.cubeMeasure, ...items.map(item => options[item.key])])}
+                                        source={selectedDataSource} time={mapping.time ?? ''} options={options}
+                                        disabled={blocked || needsTime || !!invalidNumber || !!presenceError || needsPresetInputs} />
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            </section>
+            <div className="border-t p-4">
+                <PresetControls toolId={selectedTool.id} selectedId={appliedPreset?.id} onApply={applyPreset} getSettings={presetSettings}
+                    onSaved={saved => {
+                        setAppliedPreset(saved);
+                        setPreferences(saved.settings.preferences);
+                    }} />
+            </div>
         </div>
         <div className="panel-actions flex-col items-stretch">
             {blocked ? (
@@ -744,22 +808,19 @@ const UnifiedToolOptionsStep = ({ onUpload, onSettings }: {
                         <><Monitor className="size-4" /> Runs in browser</>}
                 </div>
             )}
-            {!blocked && (!selectedDataSource || needsTime || invalidNumber || needsPresetInputs) && (
-                <p className="text-xs text-muted-foreground">
-                    {!selectedDataSource ? 'Choose input data to continue.' : needsTime ? 'Choose a datetime column.'
-                        : needsPresetInputs ? 'Review the preset’s input selections.' : 'Correct the highlighted values.'}
+            {!blocked && nextStep && (
+                <p role="status" className={selectedDataSource ? 'text-xs text-warning' : 'text-xs text-muted-foreground'}>
+                    {nextStep}
                 </p>
             )}
-            {selectedDataSource && presenceError && <p className="text-xs text-warning">{presenceError}</p>}
-            {selectedDataSource && !presenceError && exposureError && <p className="text-xs text-warning">{exposureError}</p>}
-            <Button onClick={handleSubmit} disabled={blocked || !selectedDataSource || needsTime || invalidNumber || needsPresetInputs || !!presenceError || !!exposureError}>
-                    {selectedTool.id === 'space-time-prism' && prismAnalysisMode === 'pasta'
+            <Button onClick={handleSubmit} disabled={blocked || !!nextStep}>
+                {selectedTool.id === 'space-time-prism' && prismAnalysisMode === 'pasta'
                         ? 'Compute PASTA Surface'
                         : selectedTool.id === 'space-time-prism'
                             ? 'Build Individual Prism'
                             : 'Run Analysis'}
-                    <ArrowRight className="w-4 h-4" />
-                </Button>
+                <ArrowRight className="w-4 h-4" />
+            </Button>
         </div>
         </TooltipProvider>
     );

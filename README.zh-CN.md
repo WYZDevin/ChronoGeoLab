@@ -72,11 +72,13 @@ docker compose down
 
 ### 3. 运行你的第一个分析
 
-1. **上传数据。** 点击 **Upload**，选择一个内置示例——
+空工作区中，点击 **Try a sample trip**，再点 **Run Analysis**，就能看到一段模拟的 30 分钟步行轨迹。示例会添加到 **Data** 中。点击 **New Analysis** 回到工具列表。
+
+1. **上传数据。** 打开 **Data → Upload**，选择一个内置示例——
    [`demo-datasets/individual/example_1.csv`](demo-datasets/individual/example_1.csv)
    （一位真实用户一天的轨迹，约 800 个 GPS 点）。ChronoGeoLab 会自动识别
    经度、纬度、高程和时间列，无需手动映射字段。
-2. **可视化路径。** 选择 **3D Trajectory** 并运行——这一天的路线会升起为
+2. **可视化路径。** 选择 **3D Trajectory**，在 **Input data** 中选好文件并核对时间列。首次运行可保留 **Optional settings** 的默认值，直接点击 **Run Analysis**。这一天的路线会升起为
    一条可环绕、平移和缩放的 3D 带状轨迹。
 3. **构建时空棱柱。** 选好起止锚点后，可用 **Classic** 查看自由移动范围，
    或用 **Network-based** 分析有向路网。**Network + Hull** 将锚点吸附到道路上，

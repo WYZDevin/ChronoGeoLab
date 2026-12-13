@@ -84,9 +84,11 @@ docker run -d --name cgl-frontend -p 5173:80 yongzwu/chronogeolab-frontend:lates
 
 ## Step 3 — Open the app
 
-Go to <http://localhost:5173>. You should see the **ChronoGeoLab** home screen.
+Go to <http://localhost:5173>. Look for **Select Analysis Tool** to the right of the map.
 
-![Initial page](/getting-started/initial-page.png)
+To try the app without a file, choose **Try a sample trip** in an empty workspace, then **Run Analysis**. This draws a simulated 30-minute walk. Height represents time, so the path rises straight up during a stop. Choose **New Analysis** to return to the tool list.
+
+![Tool panel with the sample trip shortcut](/getting-started/initial-page.png)
 
 ## Step 4 — Run your first space-time analysis
 
@@ -115,9 +117,9 @@ build a Space-Time Prism from it.
 
    ![Select the 3D Trajectory tool](/getting-started/select-tool.png)
 
-3. **Check the datetime column.** The app auto-detects `dataTime` in this
-   sample, so leave it as-is. This field defines the vertical time axis; for
-   your own data, choose the column that stores timestamps.
+3. **Check the datetime column.** Choose the uploaded file under **Input data**. The app auto-detects `dataTime` in this
+   sample, so leave it as-is. This field defines the vertical time axis. For
+   your own data, choose the column that stores timestamps. You can leave **Optional settings** at their defaults for the first run.
 
    ![Check the datetime column](/getting-started/tool-setting.png)
 
@@ -141,9 +143,9 @@ build a Space-Time Prism from it.
    **Classic** for unrestricted travel. Choose **Network-based** for travel
    along connected roads. **Network + Hull** snaps the anchors to those
    roads without deducting access time and adds a 3D shell.
-   This example uses **Original**, driving and **Free-flow** speeds.
+   Expand **Road network and speed** to upload road lines or adjust speeds.
 
-   ![Space-Time Prism settings](/getting-started/stp-tool-setting.png)
+   ![Prism travel settings with a custom road network](/getting-started/prism-travel-settings.png)
 
 3. **Build.** Click **Start Building**. Classic shows a continuous prism with
    an elliptical ground projection. Network-based shows reachable roads and

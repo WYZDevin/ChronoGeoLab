@@ -13,6 +13,8 @@ calculations behind each measure, see the
 
 ## What should each cube show?
 
+For point counts, expand **Environmental data** if you want to add an environmental grid. For dynamic exposure, the required environmental inputs appear under **Input data**.
+
 The selection determines the number used to color each location during
 each time slice. Suppose two people each spend ten minutes in one cell
 and together record 30 GPS points during the same slice.
@@ -71,7 +73,7 @@ Neither metric establishes where a person actually was during a gap.
    **Dynamic environmental exposure**, set the person and time fields and
    check the gap limit. All environmental matching uses actual UTC hours.
 2. Choose **Environment Dataset** and **Environmental Indicator**. Verify
-   the unit, particularly for sound levels. Optionally enter a threshold
+   the unit, particularly for sound levels. Open **Exposure settings** to adjust sampling or enter a threshold
    in the same unit. The threshold is a study parameter.
 3. Run the analysis. Color represents the mean over matched time. Hover
    over cubes for local metrics. In **Dynamic environmental exposure**,

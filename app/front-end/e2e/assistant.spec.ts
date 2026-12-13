@@ -218,10 +218,11 @@ test('a prism plan uses local anchors and runs only after confirmation in Prism 
     type: 'Feature', properties: { highway: 'residential' },
     geometry: { type: 'LineString', coordinates: anchors.map(({ lng, lat }) => [lng, lat]) },
   }] };
+  await explorer.getByText('Road network and speed').click();
   await explorer.getByLabel('Road network GeoJSON').setInputFiles({
     name: 'roads.geojson', mimeType: 'application/geo+json', buffer: Buffer.from(JSON.stringify(roads)),
   });
-  await expect(explorer.getByText('roads.geojson')).toBeVisible();
+  await expect(explorer.getByText('roads.geojson', { exact: true })).toBeVisible();
   const executed = page.waitForResponse(reply => reply.url().endsWith(executePrism));
   await explorer.getByRole('button', { name: 'Start Building' }).click();
   expect((await executed).ok()).toBe(true);

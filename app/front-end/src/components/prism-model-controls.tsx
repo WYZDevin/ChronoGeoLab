@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, Pause, Play } from 'lucide-react';
+import { CheckCircle2, Download, Pause, Play, Route } from 'lucide-react';
 import { NumberField } from './ui/number-field';
+import { SettingsGroup } from './ui/settings-group';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { updateParams, updatePrismView, type PrismParams } from '@/stores/prism-explorer-slice';
 import { setViewState, updateLayer } from '@/stores/map-slice';
@@ -64,7 +65,7 @@ function RoadSource({ roads, onChange }: { roads: RoadFile | null; onChange: (va
   };
   return (
     <div className="space-y-1.5">
-      <div className="font-medium">Road network</div>
+      <div className="font-medium">Road source</div>
       {roads ? (
         <div className="flex items-center gap-2">
           <span className="truncate" title={roads.name}>{roads.name}</span>
@@ -89,6 +90,8 @@ export function PrismModelParams({ params, budget, roads, onRoads }: {
   const dispatch = useAppDispatch();
   const network = isNetworkModel(params.prismMode);
   const custom = params.speedMode === 'custom';
+  const speed = custom ? `${params.customSpeed} km/h` : params.speedAdjustment === 'manual'
+    ? `Speed ×${params.speedFactor.toFixed(2)}` : params.speedAdjustment === 'auto' ? 'Auto speed' : 'Free-flow speeds';
   const set = (values: Partial<PrismParams>) => dispatch(updateParams(values));
   return (
     <div className="space-y-3 text-label text-body">
@@ -109,28 +112,10 @@ export function PrismModelParams({ params, budget, roads, onRoads }: {
             onValueChange={customSpeed => set({ customSpeed })} />
         </div>
       )}
-      {network && !custom && (
-        <>
-          {params.speedMode === 'transit' && <p>Uses roads at 30 km/h before adjustment. No transit schedules.</p>}
-          <label className="block">Speed adjustment
-            <select className={field} value={params.speedAdjustment}
-              onChange={e => set({ speedAdjustment: e.target.value as PrismParams['speedAdjustment'] })}>
-              <option value="off">Free-flow speeds</option>
-              <option value="auto">Auto · trajectory or time of day</option>
-              <option value="manual">Manual factor</option>
-            </select>
-          </label>
-          {params.speedAdjustment === 'manual' && (
-            <label className="block">Speed factor ×{params.speedFactor.toFixed(2)}
-              <input type="range" className="w-full" min={0.25} max={1.5} step={0.05}
-                value={params.speedFactor} onChange={e => set({ speedFactor: Number(e.target.value) })} />
-            </label>
-          )}
-        </>
-      )}
-      <div className="flex justify-between rounded bg-blue-50 dark:bg-blue-950 px-2 py-1.5">
-        <span>Time budget</span><strong>{budget > 0 ? minutes(budget) : 'Set two times'}</strong>
-      </div>
+      {network && params.speedMode === 'transit' && <p>Uses roads at 30 km/h before adjustment. No transit schedules.</p>}
+      {budget > 0 && <div className="flex justify-between rounded bg-accent px-2 py-1.5">
+        <span>Time budget</span><strong>{minutes(budget)}</strong>
+      </div>}
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="prism-activity">Min. activity (min)</label>
@@ -143,8 +128,29 @@ export function PrismModelParams({ params, budget, roads, onRoads }: {
             value={params.timeSlices} onValueChange={timeSlices => set({ timeSlices })} />
         </div>
       </div>
-      <p className="text-muted-foreground">Slice count controls the displayed and exported times. The projection stays the same.</p>
-      {network && <RoadSource roads={roads} onChange={onRoads} />}
+      <p className="text-xs text-muted-foreground">Time slices set how many moments you can view and export.</p>
+      {network && <div className="border-y">
+        <SettingsGroup title={custom ? 'Road network' : 'Road network and speed'} icon={Route}
+          summary={`${roads?.name ?? 'OpenStreetMap'} · ${speed}`}>
+          {!custom && <>
+            <label className="block">Speed adjustment
+              <select className={field} value={params.speedAdjustment}
+                onChange={e => set({ speedAdjustment: e.target.value as PrismParams['speedAdjustment'] })}>
+                <option value="off">Free-flow speeds</option>
+                <option value="auto">Auto · trajectory or time of day</option>
+                <option value="manual">Manual factor</option>
+              </select>
+            </label>
+            {params.speedAdjustment === 'manual' && (
+              <label className="block">Speed factor ×{params.speedFactor.toFixed(2)}
+                <input type="range" className="w-full" min={0.25} max={1.5} step={0.05}
+                  value={params.speedFactor} onChange={e => set({ speedFactor: Number(e.target.value) })} />
+              </label>
+            )}
+          </>}
+          <RoadSource roads={roads} onChange={onRoads} />
+        </SettingsGroup>
+      </div>}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { selectAllDataSources } from '../../stores/data-slice';
 
 interface DatasetSelectorProps {
     id?: string;
+    'aria-controls'?: string;
     value?: string;
     onChange: (datasetId: string) => void;
     placeholder?: string;
@@ -14,6 +15,7 @@ interface DatasetSelectorProps {
 
 const DatasetSelector: React.FC<DatasetSelectorProps> = ({
     id,
+    'aria-controls': controls,
     value,
     onChange,
     placeholder = "Select a dataset...",
@@ -30,6 +32,7 @@ const DatasetSelector: React.FC<DatasetSelectorProps> = ({
     return (
         <select
             id={id}
+            aria-controls={controls}
             value={value || ''}
             onChange={handleChange}
             className={`field w-full ${className}`}

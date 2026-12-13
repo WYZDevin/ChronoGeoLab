@@ -74,11 +74,13 @@ docker compose down
 
 ### 3. Run your first analysis
 
-1. **Upload data.** Click **Upload** and choose a bundled sample —
+For a quick preview, choose **Try a sample trip** in an empty workspace, then **Run Analysis**. The app adds a simulated 30-minute walk to **Data**. Choose **New Analysis** to return to the tool list.
+
+1. **Upload data.** Open **Data → Upload** and choose a bundled sample —
    [`demo-datasets/individual/example_1.csv`](demo-datasets/individual/example_1.csv)
    (one real person's day, ~800 GPS points). ChronoGeoLab auto‑detects the
    longitude, latitude, altitude, and time columns, so there's nothing to map.
-2. **Visualize the path.** Pick **3D Trajectory** and run it — the day's route
+2. **Visualize the path.** Pick **3D Trajectory**, select the file under **Input data** and check **Datetime Column**. Leave **Optional settings** at their defaults and click **Run Analysis**. The day's route
    rises into a 3D ribbon you can orbit, pan, and zoom.
 3. **Build a Space‑Time Prism.** Select two timed anchors and choose **Classic**
    for free movement or **Network-based** for directed roads. **Network + Hull**

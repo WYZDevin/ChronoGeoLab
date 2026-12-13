@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react';
-import { CheckCircle2, KeyRound, RefreshCw, RotateCcw, ServerOff } from 'lucide-react';
+import { CheckCircle2, KeyRound, RefreshCw, RotateCcw, ServerOff, SlidersHorizontal } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/stores/store';
 import { updateSettings, resetSettings, toggleDebugMode, toggleAutoSave } from '@/stores/settings-slice';
 import { Button } from '../ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog';
 import { Switch } from '../ui/switch';
 import { NumberField } from '../ui/number-field';
+import { SettingsGroup } from '../ui/settings-group';
 
 interface SettingsPanelProps {
   open: boolean;
@@ -20,8 +21,8 @@ function Setting({ id, label, hint, children }: {
   id: string; label: string; hint: string; children: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4">
-      <div>
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="min-w-40 flex-1">
         <label htmlFor={id} className="text-label font-medium">{label}</label>
         <p id={id + '-hint'} className="mt-1 text-xs text-muted-foreground">{hint}</p>
       </div>
@@ -53,7 +54,7 @@ export default function SettingsPanel({ open, onClose, onRestoreFocus, onOpenRou
         <div className="panel-body divide-y px-6">
           <section className="space-y-4 py-4">
             <h3 className="font-semibold">Connections</h3>
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div role="status">
                 <div className="flex items-center gap-2 text-label font-medium">
                   {checking ? <RefreshCw className="size-4 animate-spin" /> : backendAvailable
@@ -73,7 +74,7 @@ export default function SettingsPanel({ open, onClose, onRestoreFocus, onOpenRou
             </Setting>
           </section>
           <section className="space-y-4 py-4">
-            <h3 className="font-semibold">Visualization</h3>
+            <h3 className="font-semibold">Workspace</h3>
             <Setting id="map-style" label="Default Map Style" hint="Change the basemap without changing layer colors.">
               <select id="map-style" className="field w-32" value={settings.defaultMapStyle}
                 onChange={e => dispatch(updateSettings({ defaultMapStyle: e.target.value as typeof settings.defaultMapStyle }))}>
@@ -89,21 +90,19 @@ export default function SettingsPanel({ open, onClose, onRestoreFocus, onOpenRou
                   <option key={name} value={name.toLowerCase()}>{name}</option>)}
               </select>
             </Setting>
-          </section>
-          <section className="space-y-4 py-4">
-            <h3 className="font-semibold">Data Management</h3>
             <Setting id="auto-save" label="Auto-save" hint="Save project data to browser storage.">
               <Switch id="auto-save" checked={settings.autoSaveEnabled} onCheckedChange={() => dispatch(toggleAutoSave())} />
             </Setting>
+          </section>
+          <SettingsGroup title="Advanced settings" icon={SlidersHorizontal}
+            summary={[`Upload warning at ${settings.maxDatasetSizeMB} MB`, settings.debugMode ? 'Debug mode on' : 'Debug mode',
+              settings.showPerformanceMetrics ? 'Performance metrics on' : 'Performance metrics'].join(' · ')}>
             <Setting id="max-dataset" label="Max Dataset Size (MB)" hint="Warn when an upload exceeds this size.">
               <div className="max-w-40 text-right">
                 <NumberField key={resetCount} id="max-dataset" aria-describedby="max-dataset-hint" className="w-24" min={1} max={100}
                   value={settings.maxDatasetSizeMB} onValueChange={maxDatasetSizeMB => dispatch(updateSettings({ maxDatasetSizeMB }))} />
               </div>
             </Setting>
-          </section>
-          <section className="space-y-4 py-4">
-            <h3 className="font-semibold">Advanced</h3>
             <Setting id="debug" label="Debug Mode" hint="Show detailed console logs and error messages.">
               <Switch id="debug" checked={settings.debugMode} onCheckedChange={() => dispatch(toggleDebugMode())} />
             </Setting>
@@ -111,7 +110,7 @@ export default function SettingsPanel({ open, onClose, onRestoreFocus, onOpenRou
               <Switch id="metrics" checked={settings.showPerformanceMetrics}
                 onCheckedChange={checked => dispatch(updateSettings({ showPerformanceMetrics: checked }))} />
             </Setting>
-          </section>
+          </SettingsGroup>
         </div>
         <div className="panel-actions justify-between px-6">
           <Button variant="outline" size="sm" onClick={() => {
