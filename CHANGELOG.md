@@ -6,6 +6,7 @@ All notable user-facing changes to ChronoGeoLab are documented here.
 
 ## 1.1.0-beta.2 — 2026-12-26
 
+- Desktop builds now target Windows x64 and Apple silicon Macs running macOS 15 or later.
 - Added polygon exposure to Cube and Prism results, including coverage,
   per-person duration weights, continuous potential dwell weights, UTC slices,
   a simulated Toronto example and CSV exports.

@@ -82,9 +82,7 @@ def windows(window_test):
 
 
 def macos(window_test):
-    arch = platform.machine()
-    if arch not in ("arm64", "x86_64"):
-        raise SystemExit(f"Unsupported macOS architecture: {arch}")
+    arch = "arm64"
     dmg = RELEASE / f"ChronoGeoLab-{VERSION}-macOS-{arch}.dmg"
     with tempfile.TemporaryDirectory(prefix="cgl-dmg-") as directory:
         staging = Path(directory) / "staging"
@@ -119,6 +117,8 @@ def main():
     parser.add_argument("--skip-install", action="store_true", help="Reuse frontend node_modules")
     parser.add_argument("--window-test", action="store_true", help="Also open the packaged UI")
     args = parser.parse_args()
+    if sys.platform == "darwin" and platform.machine() != "arm64":
+        raise SystemExit("Build the macOS distribution on Apple silicon with arm64 Python.")
     npm = shutil.which("npm.cmd" if sys.platform == "win32" else "npm")
     if npm is None:
         raise SystemExit("Install Node.js 24 (including npm) before building.")

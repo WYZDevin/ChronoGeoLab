@@ -13,8 +13,7 @@ jobs:
     name: Build and test ${{ matrix.target }}
     runs-on: >-
       ${{ matrix.target == 'Windows-x64' && 'windows-2025'
-          || matrix.target == 'macOS-arm64' && 'macos-15'
-          || 'macos-15-intel' }}
+          || 'macos-15' }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -22,7 +21,7 @@ jobs:
         target: >-
           ${{ fromJSON(startsWith(github.ref, 'refs/heads/codex/windows-desktop-')
               && '["Windows-x64"]'
-              || '["Windows-x64", "macOS-arm64", "macOS-x86_64"]') }}
+              || '["Windows-x64", "macOS-arm64"]') }}
     steps:
       - uses: actions/checkout@v4
         with:

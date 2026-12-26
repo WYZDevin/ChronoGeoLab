@@ -1,4 +1,4 @@
-Beta 2 adds polygon-based environmental exposure to **Space-Time Cube** and **Space-Time Prism**. The Windows portable download is now a single EXE. All four desktop packages include the analysis engine and run without a separate Python, Node.js or Docker installation.
+Beta 2 adds polygon-based environmental exposure to **Space-Time Cube** and **Space-Time Prism**. The Windows portable download is now a single EXE. All three desktop packages include the analysis engine and run without a separate Python, Node.js or Docker installation.
 
 [中文安装说明与试算步骤](https://github.com/WYZDevin/ChronoGeoLab/blob/v1.1.0-beta.2/desktop/README.md)
 
@@ -17,9 +17,8 @@ Beta 2 adds polygon-based environmental exposure to **Space-Time Cube** and **Sp
 | Windows x64 | `Windows-x64-Setup.exe` | Install for your user account and launch from Start. |
 | Windows x64, portable | `Windows-x64-portable.exe` | Run the EXE directly. Allow time for components to unpack into the temporary folder. |
 | macOS 15+, Apple silicon | `macOS-arm64.dmg` | Open the image and drag ChronoGeoLab to Applications. |
-| macOS 15+, Intel | `macOS-x86_64.dmg` | Open the image and drag ChronoGeoLab to Applications. |
 
-Windows requires [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). On Mac, check **About This Mac** to identify your chip. Each download has a checksum in `SHA256SUMS.txt`.
+Windows requires [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). The Mac build requires Apple silicon and macOS 15 or later. Check **About This Mac** to identify your chip. Each download has a checksum in `SHA256SUMS.txt`.
 
 **Signing status**  Windows packages have no publisher signature. Mac apps are ad hoc signed and have no Apple notarization. Your operating system or organization may warn or block launch.
 

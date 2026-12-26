@@ -7,9 +7,8 @@
 | Windows x64 | `Windows-x64-Setup.exe` | 安装到当前用户的目录，从开始菜单启动 |
 | Windows x64 便携版 | `Windows-x64-portable.exe` | 直接运行单文件 EXE，无需安装 |
 | macOS 15 及以上，Apple 芯片 | `macOS-arm64.dmg` | 打开磁盘映像，将应用拖入 Applications |
-| macOS 15 及以上，Intel | `macOS-x86_64.dmg` | 打开磁盘映像，将应用拖入 Applications |
 
-Mac 的芯片类型可在“关于本机”中查看。Windows 需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)。
+Mac 版从 Beta 2 起仅支持 Apple 芯片。可在“关于本机”中确认芯片类型。Windows 需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)。
 本次 Windows 包没有发布者数字签名，Mac 应用仅使用本地临时签名，未经 Apple 公证。系统可能提示风险或阻止启动。
 请从项目发布页下载，核对 `SHA256SUMS.txt` 中对应文件的 SHA-256，并遵守所在机构的软件安装要求。
 
@@ -43,7 +42,7 @@ Mac 的芯片类型可在“关于本机”中查看。Windows 需要 [Microsoft
 构建时需要同时打包对应的前端、GIS 服务和模拟环境面示例。
 `--smoke-test` 会读取本地示例并验证潜在停留时间、路长和切片暴露。
 
-需要 Python 3.12、Node.js 24 和 uv。Windows x64 构建机还需要 Inno Setup 6.3 以上的 6.x 版本和 WebView2，Mac 构建机需要 Xcode Command Line Tools。请在仓库根目录运行以下命令。
+需要 Python 3.12、Node.js 24 和 uv。Windows x64 构建机还需要 Inno Setup 6.3 以上的 6.x 版本和 WebView2，Mac 构建机需要 Apple 芯片、arm64 Python 和 Xcode Command Line Tools。请在仓库根目录运行以下命令。
 
 ```sh
 uv sync --project desktop --locked --python 3.12
@@ -52,7 +51,7 @@ uv run --project desktop --locked python desktop/build.py --window-test
 ```
 
 脚本安装前端依赖，使用同源 API 构建界面，通过 PyInstaller 打包，将可分发文件保存到 `desktop/dist/release/`。版本号由 `desktop/release.py` 指定。已有前端依赖时可加 `--skip-install`。
-GitHub Actions 的 **Desktop packages** 会在推送至 `codex/desktop-beta-*` 或 `codex/windows-desktop-*` 分支时运行，前者构建三类原生包，后者仅构建 Windows 包。工作流不会自动发布版本。
+GitHub Actions 的 **Desktop packages** 会在推送至 `codex/desktop-beta-*` 或 `codex/windows-desktop-*` 分支时运行，前者构建 Windows x64 和 macOS arm64，后者仅构建 Windows 包。工作流不会自动发布版本。
 
 Windows 验证覆盖带下载来源标记的独立便携 EXE、临时安装、运行和卸载。Mac 验证覆盖磁盘映像校验、只读挂载、应用签名完整性和可执行文件架构。
 `--smoke-test` 检查首页、Python 示例、健康状态、工具列表、助手参数校验和四类本地计算，不发送模型请求。构建选项 `--window-test` 另会打开Windows 便携和安装版本或挂载映像中的 Mac 应用，确认工作区加载后关闭。该选项需要图形会话。
