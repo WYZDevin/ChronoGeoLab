@@ -1,0 +1,253 @@
+@tailwind base;
+
+@plugin "tailwindcss-animate";
+
+@custom-variant dark (&:is(.dark *));
+@tailwind components;
+@tailwind utilities;
+@import "tailwindcss";
+
+:root {
+  --background: #fff;
+  --foreground: #101828;
+  --body: #364153;
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --primary: #155dfc;
+  --primary-hover: #1447e6;
+  --primary-pressed: #372aac;
+  --primary-foreground: #fff;
+  --secondary: #f3f4f6;
+  --secondary-foreground: var(--body);
+  --muted: var(--secondary);
+  --muted-foreground: #4a5565;
+  --accent: #eff6ff;
+  --accent-foreground: var(--primary-hover);
+  --destructive: #c10007;
+  --destructive-foreground: #fff;
+  --border: #e5e7eb;
+  --input: #7b8799;
+  --ring: var(--primary-hover);
+  --success: #008236;
+  --success-surface: #f0fdf4;
+  --warning: #973c00;
+  --warning-surface: #fffbeb;
+  --danger-surface: #fef2f2;
+  --assistant: #4f39f6;
+  --brand-gradient: linear-gradient(90deg, #155dfc, #372aac);
+  --overlay-shadow: 0 2px 8px rgb(16 24 40 / 10%);
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --radius: 0.5rem;
+  --sidebar: #f9fafb;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+.dark {
+  --background: oklch(0.13 0.028 261.692);
+  --foreground: oklch(0.985 0.002 247.839);
+  --card: oklch(0.13 0.028 261.692);
+  --card-foreground: oklch(0.985 0.002 247.839);
+  --popover: oklch(0.13 0.028 261.692);
+  --popover-foreground: oklch(0.985 0.002 247.839);
+  --primary: oklch(0.985 0.002 247.839);
+  --primary-foreground: oklch(0.21 0.034 264.665);
+  --secondary: oklch(0.278 0.033 256.848);
+  --secondary-foreground: oklch(0.985 0.002 247.839);
+  --muted: oklch(0.278 0.033 256.848);
+  --muted-foreground: oklch(0.707 0.022 261.325);
+  --accent: oklch(0.278 0.033 256.848);
+  --accent-foreground: oklch(0.985 0.002 247.839);
+  --destructive: oklch(0.396 0.141 25.723);
+  --destructive-foreground: #fff;
+  --body: #e5e7eb;
+  --primary-hover: #dbeafe;
+  --primary-pressed: #bfdbfe;
+  --success: #86efac;
+  --success-surface: #123421;
+  --warning: #fcd34d;
+  --warning-surface: #39250d;
+  --danger-surface: #451519;
+  --assistant: #c4b5fd;
+  --border: oklch(0.278 0.033 256.848);
+  --input: oklch(0.278 0.033 256.848);
+  --ring: oklch(0.446 0.03 256.802);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.21 0.034 264.665);
+  --sidebar-foreground: oklch(0.985 0.002 247.839);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0.002 247.839);
+  --sidebar-accent: oklch(0.278 0.033 256.848);
+  --sidebar-accent-foreground: oklch(0.985 0.002 247.839);
+  --sidebar-border: oklch(0.278 0.033 256.848);
+  --sidebar-ring: oklch(0.446 0.03 256.802);
+}
+
+@theme inline {
+  --font-sans: Inter, system-ui, sans-serif;
+  --color-body: var(--body);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-danger-surface: var(--danger-surface);
+  --color-assistant: var(--assistant);
+  --text-label: 13px;
+  --text-label--line-height: 18px;
+  --text-metric: 22px;
+  --text-metric--line-height: 28px;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 2px);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+/* Indeterminate progress bar — a fill that slides across the track to
+   signal "still working" when there is no real percentage to report
+   (used by BackendProgress for long-running backend tool runs). */
+@keyframes indeterminate-progress {
+  0% { left: -40%; width: 40%; }
+  50% { left: 25%; width: 55%; }
+  100% { left: 100%; width: 40%; }
+}
+
+.animate-indeterminate {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  height: 100%;
+  border-radius: inherit;
+  animation: indeterminate-progress 1.3s ease-in-out infinite;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-sm;
+  }
+}
+
+
+@layer base {
+  button:enabled, summary { cursor: pointer; }
+  input { accent-color: var(--primary); }
+  input[type="number"], input[type="datetime-local"], input[type="time"], time, dd {
+    font-variant-numeric: tabular-nums;
+  }
+  .lucide { stroke-width: 1.75; }
+}
+
+/* Use the same focus indicator for native controls and portalled dialogs. */
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px white;
+}
+.workspace-header button:focus-visible {
+  outline-color: white;
+  box-shadow: 0 0 0 2px var(--primary-pressed);
+}
+
+@layer components {
+  .workspace {
+    display: grid;
+    grid-template-rows: 52px minmax(0, 1fr);
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .workspace-header {
+    @apply flex items-center justify-between gap-2 px-4 text-white;
+    background: var(--brand-gradient);
+  }
+  .workspace-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(360px, 28vw, 440px);
+  }
+  @media (width < 1200px) {
+    .workspace-content { grid-template-columns: minmax(0, 1fr) 336px; }
+  }
+  .workspace-content[data-collapsed="true"] { grid-template-columns: minmax(0, 1fr); }
+  .panel-heading {
+    @apply flex shrink-0 items-center gap-2 border-b bg-background px-4 py-3 text-lg leading-6 font-semibold text-foreground;
+    font-weight: 650;
+  }
+  .panel-body {
+    @apply min-h-0 flex-1 overflow-y-auto overscroll-contain;
+    overflow-wrap: anywhere;
+    scroll-padding-block: 8px;
+  }
+  .panel-actions {
+    @apply flex shrink-0 items-center gap-2 border-t bg-background px-4 py-3;
+  }
+  .field {
+    @apply min-w-0 max-w-full rounded-md border border-input bg-background px-2.5 text-sm font-normal text-foreground;
+    min-height: 36px;
+  }
+  .field:disabled { @apply cursor-not-allowed bg-muted text-muted-foreground; }
+  .field[aria-invalid="true"] { @apply border-destructive; }
+  .map-surface {
+    @apply rounded-xl border bg-background text-body;
+    box-shadow: var(--overlay-shadow);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .animate-indeterminate { width: 100%; animation: none; }
+}

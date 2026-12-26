@@ -1,0 +1,31 @@
+{
+  "type": "FeatureCollection",
+  "name": "Synthetic Toronto zones for the sample walk and road network",
+  "description": "Simulated PM2.5 (µg/m³) and sound levels (dB), constant throughout the sample walk on 2025-06-01 from 12:00 to 12:30 UTC.",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "zone": "South", "pm25": 25, "noise_db": 60 },
+      "geometry": { "type": "Polygon", "coordinates": [[
+        [-79.402, 43.647], [-79.376, 43.647], [-79.376, 43.6494],
+        [-79.402, 43.6494], [-79.402, 43.647]
+      ]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zone": "Central", "pm25": 40, "noise_db": 70 },
+      "geometry": { "type": "Polygon", "coordinates": [[
+        [-79.402, 43.6494], [-79.376, 43.6494], [-79.376, 43.6507],
+        [-79.402, 43.6507], [-79.402, 43.6494]
+      ]] }
+    },
+    {
+      "type": "Feature",
+      "properties": { "zone": "North", "pm25": 10, "noise_db": 50 },
+      "geometry": { "type": "Polygon", "coordinates": [[
+        [-79.402, 43.6507], [-79.376, 43.6507], [-79.376, 43.656],
+        [-79.402, 43.656], [-79.402, 43.6507]
+      ]] }
+    }
+  ]
+}

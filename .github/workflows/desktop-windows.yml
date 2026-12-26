@@ -1,0 +1,60 @@
+name: Desktop packages
+
+on:
+  push:
+    branches: ['codex/windows-desktop-*', 'codex/desktop-beta-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Build and test ${{ matrix.target }}
+    runs-on: >-
+      ${{ matrix.target == 'Windows-x64' && 'windows-2025'
+          || matrix.target == 'macOS-arm64' && 'macos-15'
+          || 'macos-15-intel' }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: >-
+          ${{ fromJSON(startsWith(github.ref, 'refs/heads/codex/windows-desktop-')
+              && '["Windows-x64"]'
+              || '["Windows-x64", "macOS-arm64", "macOS-x86_64"]') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/front-end/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v4
+      - run: uv sync --project desktop --locked --python 3.12
+      - run: uv run --project desktop --locked python -m pytest desktop/tests -v -W error::pytest.PytestUnhandledThreadExceptionWarning
+      - name: Ensure WebView2 is available for the Windows launch check
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe")) {
+            choco install webview2-runtime --yes --no-progress
+          }
+      - name: Check the original Beta 1 ZIP with and without a download mark
+        if: startsWith(github.ref, 'refs/heads/codex/windows-desktop-portable-')
+        run: python desktop/check_beta1_download.py
+      - name: Build and test final packages
+        run: uv run --project desktop --locked python desktop/build.py --window-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChronoGeoLab-${{ matrix.target }}
+          path: >-
+            ${{ startsWith(github.ref, 'refs/heads/codex/windows-desktop-portable-')
+                && 'desktop/dist/release/*-portable.exe' || 'desktop/dist/release/*' }}
+          compression-level: 0
+          if-no-files-found: error
