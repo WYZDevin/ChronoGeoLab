@@ -45,7 +45,7 @@ Windows requires [Microsoft Edge WebView2 Runtime](https://developer.microsoft.c
 ## Build from this snapshot
 
 The source tree is self-contained for the desktop build. It includes a
-[simulated walk](demo-datasets/sample-walk.csv) and [simulated environmental polygons](app/front-end/public/examples/polygon-exposure.geojson).
+[simulated walk](demo-datasets/sample-walk.csv), [sample roads](python/examples/roads.geojson) and [simulated environmental polygons](app/front-end/public/examples/polygon-exposure.geojson).
 
 Install Python 3.12, Node.js 24 and uv. Windows builds also require Inno
 Setup 6.3 or later in the 6.x series and WebView2. For macOS builds, use

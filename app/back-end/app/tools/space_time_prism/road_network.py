@@ -52,7 +52,7 @@ _OVERPASS_URLS = [
 # Overpass etiquette: a descriptive User-Agent with contact info gets far fewer
 # 403/429 rejections than a generic one.
 _OVERPASS_HEADERS = {
-    "User-Agent": "chronogeolab/1.0 (academic research; contact: hanlin.zhou@uconn.edu)",
+    "User-Agent": "ChronoGeoLab/1.1 (+https://github.com/WYZDevin/ChronoGeoLab)",
     "Accept": "application/json",
 }
 # Per-mirror retries for transient failures (429 rate-limit, 5xx, timeouts).

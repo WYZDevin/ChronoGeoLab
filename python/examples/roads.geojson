@@ -1,0 +1,4 @@
+{"type":"FeatureCollection","features":[
+  {"type":"Feature","geometry":{"type":"LineString","coordinates":[[-79.380,43.65],[-79.379,43.65],[-79.378,43.65]]},"properties":{"highway":"residential"}},
+  {"type":"Feature","geometry":{"type":"LineString","coordinates":[[-79.379,43.649],[-79.379,43.65],[-79.379,43.651]]},"properties":{"highway":"residential"}}
+]}
